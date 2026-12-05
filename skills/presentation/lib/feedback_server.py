@@ -1,8 +1,13 @@
 #!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["mcp==1.30.0"]
+# ///
 """Presentation review-feedback MCP server (stdio).
 
-Run through the plugin's ``mcp.json``: ``uv run --project skills/_lib`` provides
-``mcp``. Common tools come from :mod:`skillkit.feedback`; this file adds only
+Run through the plugin's ``.mcp.json`` as a PEP 723 script: ``uv run --script``
+provides ``mcp`` from the inline metadata and ``feedback_server.py.lock``.
+Common tools come from :mod:`skillkit.feedback`; this file adds only
 ``connect_review`` and the presentation connector over the local ``/agent/*``
 routes of a running ``presentation.py open`` server.
 """

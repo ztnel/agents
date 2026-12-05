@@ -180,7 +180,7 @@ class TuicrConnectorTest(Isolated, unittest.IsolatedAsyncioTestCase):
 class InboxLocationTest(unittest.TestCase):
     def test_bridge_and_launcher_share_the_queue_database(self):
         # tuicr_up.py runs in the human's terminal and never sees the MCP env.
-        config = json.loads((Path(__file__).resolve().parents[3] / "mcp.json").read_text())
+        config = json.loads((Path(__file__).resolve().parents[3] / ".mcp.json").read_text())
         env = config["mcpServers"]["tuicr-feedback"].get("env", {})
         self.assertNotIn("FEEDBACK_INBOX", env)
         self.assertFalse({"XDG_STATE_HOME", "HOME"} & env.keys())

@@ -76,9 +76,10 @@ implies approval. Every `reply` carries a verdict (`accepted` with a task,
 and `wait`/`reply` refuse once the work tree changes while the review is open.
 
 `feedback_conformance.py` is a test mixin every connector must pass against its
-real frontend. These two modules need `mcp`, pinned in `pyproject.toml`; run
-them with `uv run --project skills/_lib`. The rest of `skillkit` stays
-stdlib-only.
+real frontend. These two modules need `mcp`, pinned in `pyproject.toml`; tests
+run them with `uv run --project skills/_lib`. Feedback servers declare the same
+pin as PEP 723 script metadata with a `feedback_server.py.lock` beside each.
+The rest of `skillkit` stays stdlib-only.
 ## Design contracts worth knowing
 
 **Exit codes are part of the API.** The shell scripts signalled failure with

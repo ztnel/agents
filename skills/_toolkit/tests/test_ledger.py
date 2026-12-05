@@ -43,11 +43,12 @@ class LedgerTest(unittest.TestCase):
 
     def report(self, **overrides) -> str:
         head = git(self.repo, "rev-parse", "HEAD")
-        files = [{"path": p, "state": "reviewed",
-                  "content_sha256": hashlib.sha256((self.repo / p).read_bytes()).hexdigest()}
-                 for p in ("a.py", "b.py")]
+        marks = overrides.pop("marks", None) or {"files": [
+            {"path": p, "state": "reviewed",
+             "content_sha256": hashlib.sha256((self.repo / p).read_bytes()).hexdigest()}
+            for p in ("a.py", "b.py")]}
         report = {"verdict": "approved", "approved": True, "head_before": head, "head_after": head,
-                  "unanswered": [], "marks": {"files": files}, **overrides}
+                  "unanswered": [], "marks": marks, **overrides}
         path = self.repo.parent / "report.json"
         path.write_text(json.dumps(report))
         return str(path)
@@ -91,6 +92,28 @@ class LedgerTest(unittest.TestCase):
     def test_nonempty_index_is_refused(self):
         git(self.repo, "add", "other.txt")
         self.assertEqual(self.ledger("approve", "--report", self.report()).returncode, 4)
+
+    def test_reviewed_rename_is_approved_with_both_paths(self):
+        git(self.repo, "checkout", "-q", "--", "a.py")
+        (self.repo / "moved").mkdir()
+        git(self.repo, "mv", "a.py", "moved/a.py")
+        git(self.repo, "reset", "-q")
+        moved = hashlib.sha256((self.repo / "moved/a.py").read_bytes()).hexdigest()
+        report = self.report(marks={"files": [
+            {"path": "a.py", "state": "reviewed"},
+            {"path": "moved/a.py", "state": "reviewed", "content_sha256": moved}]})
+        result = self.ledger("approve", "--report", report)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(git(self.repo, "diff", "--cached", "--no-renames", "--name-only").split(),
+                         ["a.py", "moved/a.py"])
+
+    def test_refusal_after_staging_leaves_the_index_empty(self):
+        report = self.report(marks={"files": [{"path": "a.py", "state": "reviewed",
+                                               "content_sha256": hashlib.sha256(b"a2\n").hexdigest()},
+                                              {"path": "a.py", "state": "reviewed",
+                                               "content_sha256": hashlib.sha256(b"a2\n").hexdigest()}]})
+        self.assertEqual(self.ledger("approve", "--report", report).returncode, 4)
+        self.assertEqual(git(self.repo, "diff", "--cached", "--name-only"), "")
 
     def test_unattributed_or_restaged_index_blocks_commit_flags(self):
         self.ledger("author", "--model", "gen-1", "a.py")

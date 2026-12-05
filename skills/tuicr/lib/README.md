@@ -138,7 +138,7 @@ a diff that does not match the branch.
 
 ### `feedback_server.py`
 
-Stdio MCP server `tuicr-feedback`, run from the plugin's `mcp.json`. Adds
+Stdio MCP server `tuicr-feedback`, run from the plugin's `.mcp.json` as a PEP 723 script. Adds
 `connect_review(repo, session=None)` (session is a slug; default the repo's
 active session) to the common tools from
 [`skillkit.feedback`](../../_lib/README.md#review-feedback-contract):

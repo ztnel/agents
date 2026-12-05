@@ -18,7 +18,7 @@ class DeliveryContractTest(unittest.TestCase):
         cls.text = AGENT.read_text(encoding="utf-8")
 
     def test_close_report_is_explicit_approval(self) -> None:
-        self.assertIn("copilot --agent agents:developer", self.text)
+        self.assertIn("Run as the main agent, not as a delegated subagent.", self.text)
         self.assertIn(
             "An `approved` tuicr close report is explicit human approval",
             self.text,

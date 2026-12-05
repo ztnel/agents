@@ -27,8 +27,8 @@ Session closure signals the end of discussion, never workflow approval.
 
 ## `feedback_server.py`
 
-Stdio MCP server `presentation-feedback`, run from the plugin's `mcp.json` via
-`uv run --project skills/_lib` (needs `mcp`). Adds `connect_review(doc)` —
+Stdio MCP server `presentation-feedback`, run from the plugin's `.mcp.json` as a
+PEP 723 script (`uv run --script`; needs `mcp`). Adds `connect_review(doc)` —
 requires a running `presentation.py open <doc>` — to the common tools from
 [`skillkit.feedback`](../../_lib/README.md#review-feedback-contract), using the
 server's local `/agent/*` routes. `reply` answers the thread's current human

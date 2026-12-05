@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Changed
+- One package layout for GitHub Copilot CLI and Grok Build: `plugin.json` drops `$schema` and `extensions`, `mcp.json` becomes `.mcp.json` with `${CLAUDE_PLUGIN_ROOT}`, and custom agents move to root `agents/`. Deviations from Agent Plugins 1.0.0 are recorded in `docs/ARCH.md`.
+- Review-feedback servers run as locked PEP 723 scripts (`uv run --frozen --script`) instead of a project environment under `${PLUGIN_DATA}`.
+
+### Added
+- The GitHub MCP server's `headersHelper` sends a `gh auth token` bearer header for clients without built-in GitHub auth.
+
+### Fixed
+- `ledger.py approve` accepts reviewed renames: the staged-set check lists both the deleted and added path. A refusal after staging now leaves the index empty.
+
 ## [0.5.0] - 2026-11-10
 
 ### Added

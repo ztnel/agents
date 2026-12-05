@@ -82,7 +82,8 @@ def out(repo: Path, *args: str) -> str:
 
 
 def staged(repo: Path) -> list[str]:
-    return sorted(filter(None, out(repo, "diff", "--cached", "--name-only", "-z").split("\0")))
+    # --no-renames: a reviewed move lists both its deleted and added path.
+    return sorted(filter(None, out(repo, "diff", "--cached", "--no-renames", "--name-only", "-z").split("\0")))
 
 
 def model_id(model: str) -> str:
@@ -132,8 +133,9 @@ def cmd_approve(repo: Path, report_path: Path) -> int:
             raise refuse(f"{f['path']} changed since it was reviewed", hint="a changed diff needs a fresh review")
     paths = sorted(f["path"] for f in files)
     out(repo, "add", "--", *paths)
-    if staged(repo) != paths:
-        raise refuse(f"staged set {staged(repo)} differs from the reviewed set {paths}")
+    if (actual := staged(repo)) != paths:
+        out(repo, "reset", "-q")
+        raise refuse(f"staged set {actual} differs from the reviewed set {paths}")
     approver = f"{out(repo, 'config', 'user.name')} <{out(repo, 'config', 'user.email')}>"
     with connect() as db:
         db.execute("INSERT INTO approvals (repo, head_sha, staged_digest, approver, report, files)"
