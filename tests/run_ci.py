@@ -14,7 +14,8 @@ PYTHON = sys.executable
 SKILL_LINT = REPO_ROOT / "skills" / "skill-writer" / "lib" / "skill-lint.py"
 WORKFLOW = REPO_ROOT / ".github" / "workflows" / "ci.yml"
 PLUGIN_JSON = REPO_ROOT / "plugin.json"
-MCP_JSON = REPO_ROOT / "mcp.json"
+MCP_JSON = REPO_ROOT / ".mcp.json"
+FEEDBACK_SERVERS = [REPO_ROOT / "skills" / name / "lib" / "feedback_server.py" for name in ("tuicr", "presentation")]
 
 # e2e fixtures and scenario solutions are the code under test, not the harness.
 SKIP_DIRS = {".git", "__pycache__", ".copilot-home", ".pytest_cache", "node_modules", "fixtures", "scenarios"}
@@ -83,26 +84,29 @@ def _check_manifests() -> None:
     if not isinstance(plugin.get("version"), str) or not plugin["version"]:
         raise SystemExit("plugin.json must declare a version string")
 
-    extensions = plugin.get("extensions", {})
-    copilot = extensions.get("com.github.copilot", {})
-    agents_path = copilot.get("agents")
-    if agents_path != "./com.github.copilot/agents":
-        raise SystemExit("plugin.json must point com.github.copilot.agents at ./com.github.copilot/agents")
+    # A $schema switches Copilot to spec mode, which ignores .mcp.json and root agents/.
+    if "$schema" in plugin or "$schema" in mcp:
+        raise SystemExit("plugin.json and .mcp.json must not declare $schema (see docs/ARCH.md)")
+    if not sorted((REPO_ROOT / "agents").glob("*.agent.md")):
+        raise SystemExit("root agents/ must contain *.agent.md files")
 
-    if mcp.get("$schema") != "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json":
-        raise SystemExit("mcp.json schema mismatch")
     servers = mcp.get("mcpServers")
     if not isinstance(servers, dict) or "github" not in servers:
-        raise SystemExit("mcp.json must declare the GitHub MCP server")
+        raise SystemExit(".mcp.json must declare the GitHub MCP server")
     github = servers["github"]
-    if github.get("type") != "streamable-http":
-        raise SystemExit("mcp.json github server must use streamable-http")
+    if github.get("type") != "http":
+        raise SystemExit(".mcp.json github server must use http")
     if github.get("url") != "https://api.githubcopilot.com/mcp/":
-        raise SystemExit("mcp.json github server URL mismatch")
+        raise SystemExit(".mcp.json github server URL mismatch")
+
+
+def _check_script_locks() -> None:
+    for script in FEEDBACK_SERVERS:
+        _run(["uv", "lock", "--check", "--script", str(script)])
 
 
 def _compile_python() -> None:
-    targets = [str(REPO_ROOT / "skills"), str(REPO_ROOT / "com.github.copilot"), str(REPO_ROOT / "tests")]
+    targets = [str(REPO_ROOT / "skills"), str(REPO_ROOT / "agents"), str(REPO_ROOT / "tests")]
     _run([PYTHON, "-m", "compileall", "-q", *targets])
 
 
@@ -135,6 +139,7 @@ def main() -> int:
     _compile_python()
     _check_workflow()
     _check_manifests()
+    _check_script_locks()
     _run_python_tests()
     _run_shell_tests()
     _run([PYTHON, str(SKILL_LINT), str(REPO_ROOT / "skills" / "github-issue"), "--strict"])

@@ -16,8 +16,8 @@ from typing import Any
 REPO_ROOT = Path(__file__).resolve().parents[1]
 PYTHON = sys.executable
 PLUGIN_JSON = REPO_ROOT / "plugin.json"
-MCP_JSON = REPO_ROOT / "mcp.json"
-AGENTS_DIR = REPO_ROOT / "com.github.copilot" / "agents"
+MCP_JSON = REPO_ROOT / ".mcp.json"
+AGENTS_DIR = REPO_ROOT / "agents"
 
 
 def _run(argv: list[str], *, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
@@ -165,7 +165,7 @@ def _check_mcp(mcp_list: dict[str, Any], *, plugin_dir: Path | None) -> None:
             raise SystemExit(f"MCP server {name!r} must come from the plugin")
         if not actual.get("enabled"):
             raise SystemExit(f"MCP server {name!r} is not enabled")
-        if not _transport_matches(expected.get("type"), actual.get("type")):
+        if expected.get("type") != actual.get("type"):
             raise SystemExit(
                 f"MCP server {name!r} type mismatch: expected {expected.get('type')!r}, got {actual.get('type')!r}"
             )
@@ -173,17 +173,6 @@ def _check_mcp(mcp_list: dict[str, Any], *, plugin_dir: Path | None) -> None:
             raise SystemExit(
                 f"MCP server {name!r} url mismatch: expected {expected.get('url')!r}, got {actual.get('url')!r}"
             )
-
-
-def _transport_matches(declared: object, runtime: object) -> bool:
-    if declared == runtime:
-        return True
-    if not isinstance(declared, str) or not isinstance(runtime, str):
-        return False
-    return (
-        (declared == "streamable-http" and runtime == "http")
-        or (declared == "http" and runtime == "streamable-http")
-    )
 
 
 def _live_agent_env(home: Path) -> dict[str, str]:

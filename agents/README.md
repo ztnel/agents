@@ -1,10 +1,10 @@
 # agents
 
-Copilot CLI custom agent definitions.
+Custom agent definitions.
 
 ## Public API
 
-Each `*.agent.md` file defines a main-session Copilot CLI agent:
+Each `*.agent.md` file defines a main-session custom agent:
 
 | Agent | Responsibility |
 | --- | --- |
@@ -13,7 +13,8 @@ Each `*.agent.md` file defines a main-session Copilot CLI agent:
 
 ## Design criteria
 
-Keep these files separate from Agent Skills. They rely on Copilot CLI custom
-agent semantics, not the Agent Plugins 1.0.0 core component model.
+Keep these files separate from Agent Skills. Agent Plugins 1.0.0 defines no
+agent component; supported clients discover this root `agents/` directory by
+convention (see `docs/ARCH.md`, spec deviations).
 Agents own content and workflow policy; `presentation` owns document display
 and comments. Presentation closure is not implementation or code approval.

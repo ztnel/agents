@@ -139,6 +139,6 @@ The external `mermaid-review` skill and mmdr package belong to the separate mmdr
 
 ## Sources of truth
 
-[Plugin registration](../plugin.json), [MCP configuration](../mcp.json), [skill contracts](../skills/), and [custom-agent contracts](../com.github.copilot/agents/) define the owned inventory and invocation rules.
+[Plugin registration](../plugin.json), [MCP configuration](../.mcp.json), [skill contracts](../skills/), and [custom-agent contracts](../agents/) define the owned inventory and invocation rules.
 [Shared feedback contract](../skills/_lib/skillkit/feedback.py), [conformance suite](../skills/_lib/skillkit/feedback_conformance.py), and [shared approval code](../skills/_lib/skillkit/approval.py) define the depicted mechanisms.
 Update this drawing in the same change as infrastructure additions, removals, rewiring, or policy-enforcement changes; preserve stable node IDs for review comments.

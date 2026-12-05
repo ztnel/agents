@@ -14,18 +14,7 @@ assert spec.loader is not None
 spec.loader.exec_module(copilot_smoke)
 
 
-class TransportAliasTest(unittest.TestCase):
-    def test_streamable_http_maps_to_runtime_http(self) -> None:
-        self.assertTrue(copilot_smoke._transport_matches("streamable-http", "http"))
-
-    def test_stdio_remains_exact(self) -> None:
-        self.assertTrue(copilot_smoke._transport_matches("stdio", "stdio"))
-        self.assertFalse(copilot_smoke._transport_matches("stdio", "http"))
-
-    def test_sse_remains_exact(self) -> None:
-        self.assertTrue(copilot_smoke._transport_matches("sse", "sse"))
-        self.assertFalse(copilot_smoke._transport_matches("sse", "http"))
-
+class AgentArgvTest(unittest.TestCase):
     def test_agent_command_uses_no_tools_no_questions_flags(self) -> None:
         argv = copilot_smoke._agent_argv("developer", plugin_dir=None)
         self.assertIn("--available-tools", argv)

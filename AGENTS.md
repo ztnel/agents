@@ -7,6 +7,7 @@
 - Keep guardrails and process restrictions to the minimum required for safety and correctness. Otherwise, preserve agent flexibility and rely on best judgment.
 - Maintain the source-controlled system megadrawing in `docs/INFRASTRUCTURE.md` whenever infrastructure changes. Keep skills, MCP servers, custom agents, their relationships, and policy-enforcement boundaries current in the same change; distinguish implemented behavior from proposals and prose contracts from executable checks.
 - Never keep backwards compatibility with older versions of external dependencies. When an upgrade breaks behavior, support only the new version. When an agent requests a feature the installed version lacks, emit a Python warning telling the human to upgrade that dependency instead of adding a fallback.
+- Prefer the simplest structure that every supported client loads over conformance with a standard or specification, such as Agent Plugins. Verify each deviation in every supported client, and record it in `docs/ARCH.md` with the rule it breaks and why.
 
 ## Sandbox feedback loop
 
