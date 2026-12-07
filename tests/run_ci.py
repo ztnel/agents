@@ -67,7 +67,7 @@ def _check_workflow() -> None:
         "smoke:",
         "host: [copilot, grok]",
         "run: npm install -g @github/copilot@1.0.118",
-        "curl -fsSL https://x.ai/cli/install.sh | bash -s 2.0.6",
+        "curl -fsSL https://x.ai/cli/install.sh | bash -s 1.0.97",
         "run: python tests/smoke/${{ matrix.host }}.py",
     ]
     missing = [token for token in required if token not in text]

@@ -67,6 +67,7 @@ jobs:
           node-version: "22"
 
       # Pin each CLI to its validated baseline; bump intentionally with re-validation.
+      # Grok takes its public version, shown in `grok --version` as "public X.Y.Z".
       - name: Install Copilot CLI
         if: matrix.host == 'copilot'
         run: npm install -g @github/copilot@1.0.118
@@ -74,7 +75,7 @@ jobs:
       - name: Install Grok CLI
         if: matrix.host == 'grok'
         run: |
-          curl -fsSL https://x.ai/cli/install.sh | bash -s 2.0.6
+          curl -fsSL https://x.ai/cli/install.sh | bash -s 1.0.97
           echo "$HOME/.grok/bin" >> "$GITHUB_PATH"
 
       - name: Run discovery smoke
