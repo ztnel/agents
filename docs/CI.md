@@ -23,16 +23,23 @@ uv run --frozen --project skills/_lib python tests/run_ci.py
 
 ## Package smoke
 
-After regression succeeds, `smoke` installs `uv` and the pinned Copilot CLI baseline on
-Node 22, installs the checkout as a plugin, and runs
-[`tests/copilot_smoke.py`](../tests/copilot_smoke.py). An isolated `COPILOT_HOME`
-keeps discovery independent of existing user configuration.
+After regression succeeds, `smoke` runs one job per host. Each installs `uv` and
+the host's pinned CLI, then runs `tests/smoke/<host>.py`, which installs the checkout
+as a plugin into an isolated home and checks discovery with no model calls:
 
-The harness checks the declared plugin, skill, and MCP inventory and exercises
-each custom agent in a live noninteractive session. Set the repository secret
-`COPILOT_GITHUB_TOKEN` to a fine-grained PAT with Copilot Requests permission.
-Trusted pushes and pull requests require live checks via `--expect-live`;
-forked pull requests use `--skip-live` and still check package discovery.
+- [`copilot.py`](../tests/smoke/copilot.py): plugin version, skills and MCP servers.
+  Copilot cannot list custom agents without a model call.
+- [`grok.py`](../tests/smoke/grok.py): `plugin validate`, then skills, agents and
+  MCP servers from `inspect`, and server health from `mcp doctor`. Local servers
+  must be healthy; the remote `github` server is reported, since its health
+  depends on the token in `GH_TOKEN`.
 
-The CLI version is pinned in the workflow. Change it deliberately and rerun
-discovery and live-agent checks before accepting a new baseline.
+Run every installed host locally:
+
+```console
+GH_TOKEN=$(gh auth token) python3 tests/smoke/run.py
+```
+
+The CLI versions are pinned in the workflow. Change one deliberately and rerun its
+smoke test before accepting a new baseline. Live model runs belong to the nightly
+[`e2e-live`](../.github/workflows/e2e-live.yml) workflow.
