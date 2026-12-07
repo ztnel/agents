@@ -41,6 +41,7 @@ Both clients load the skills, the custom agents under `agents/`, and `.mcp.json`
 Start a custom agent as the main agent with `copilot --agent agents:<name>` (or `/agent agents:<name>`) or `grok --agent agents:<name>`.
 The review-feedback servers require `uv`; see the [shared feedback contract](skills/_lib/README.md).
 Grok's GitHub MCP connection requires `gh auth login`.
+Commits made through the `git-commit` skill are credited by the client through its own setting: `includeCoAuthoredBy` in Copilot CLI and `attribution.attributeCommitsToAgent` in Grok Build, both on by default. See [commit attribution](docs/ARCH.md#commit-attribution).
 
 ## Documentation
 

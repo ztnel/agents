@@ -79,14 +79,14 @@ flowchart LR
     policy["AGENTS.md<br/>Design and maintenance contract"]
     developer["Developer workflow<br/>Prose gates"]
     toolkit["_toolkit<br/>Role guard and commit ledger"]
-    ci["CI / tests<br/>Inventory and skill lint"]
+    ci["CI / tests<br/>Inventory and skill lint<br/>Client-neutral lint<br/>Per-client discovery smoke"]
     drawing["INFRASTRUCTURE.md<br/>System map"]
     receipt["skillkit.approval<br/>Content-bound receipt"]
     issue["github-issue helper<br/>Validate reviewed inputs"]
     remote["Git / GitHub"]
     review["tuicr skill"]
     launcher["tuicr_up.py<br/>Foreground review / close report"]
-    host["Copilot CLI / MCP host"]
+    host["Agent client<br/>Copilot CLI / Grok Build"]
     servers["Skill feedback servers<br/>connect / wait / reply / ack"]
     inbox["SQLite inbox<br/>Batches / ack"]
     conformance["Conformance suite<br/>Native per connector"]
@@ -131,6 +131,8 @@ flowchart LR
 | Show after connect | The presentation server opens its tab on the agent's first wait, enforced in code. tuicr shows at once; comments made before the agent connects arrive in its first batch. |
 | tuicr closure | `tuicr_up.py` deletes settled comments, keeping descriptions, review notes and unanswered comments, then writes the verdict report when its window exits; the tuicr server delivers it as the closure event, treating a session tuicr dropped once emptied as awaiting that report. Sessions opened otherwise report unknown closure. |
 | End-to-end workflow | `tests/e2e/run_e2e.py` drives a fixture repo through brief, review rounds, commit and push with a scripted human in a private tmux server and XDG state, judged by a deterministic oracle and hidden acceptance test. CI runs a scripted agent on every PR and the developer agent on a live model nightly (`e2e-live.yml`). |
+| Client neutrality | Skills and agents name capabilities, never a client or its tools; `tests/test_host_neutral.py` enforces it. Client facts live in package-root files, `tests/smoke/<client>.py` and CI, which installs each pinned client and checks discovery with no model calls. |
+| Commit attribution | `git-commit` writes the message and verifies the commit the agent made from it, allowing only added `Co-authored-by` lines; the client supplies its own credit. See [commit attribution](ARCH.md#commit-attribution). |
 | Diagram maintenance | `tests/test_infrastructure_drawing.py` checks owned skill/agent/MCP node inventory. Humans audit relationship accuracy, design separation, and policy meaning. |
 
 Standalone support skills remain task-triggered, not fabricated dependencies of every custom agent.

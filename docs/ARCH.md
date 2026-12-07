@@ -17,11 +17,11 @@ The manifest's `version` tracks plugin releases.
 | `skills/_lib/skillkit/` | Shared Python primitives for processes, paths, Git, tmux, review sessions, and the review-feedback contract |
 | `skills/tmux/` | Terminal pane management; application skills expose commands and custom agents choose where they run |
 | `agents/` | Custom agents that compose skills into workflows |
-| `tests/` | Repository regression and package-discovery harnesses |
+| `tests/` | Regression harness, end-to-end workflow runs and per-client discovery smoke tests (`tests/smoke/<client>.py`) |
 
 ### Spec deviations
 
-Each deviation was verified in GitHub Copilot CLI 1.0.108 and Grok Build 2.0.6.
+Each deviation was verified in GitHub Copilot CLI 1.0.108 and Grok Build 1.0.97 (internal version 2.0.6).
 
 | Deviation | Spec rule | Why |
 | --- | --- | --- |
@@ -39,6 +39,12 @@ Each deviation was verified in GitHub Copilot CLI 1.0.108 and Grok Build 2.0.6.
 simplest structure both load over specification conformance; verify each
 deviation in both and record it under [spec deviations](#spec-deviations).
 
+**Shared content is host-neutral.** Skills and agents describe capabilities
+(ask the human a structured question, run a sub-agent on a named model), never
+a client or its tool names. Client facts live only in package-root files,
+per-client smoke tests, CI and the user's own configuration.
+[`tests/test_host_neutral.py`](../tests/test_host_neutral.py) enforces this.
+
 **Skills own capabilities; agents own orchestration.** Each skill is standalone
 and must not depend on another skill's implementation. Custom agents compose
 skills and own cross-capability workflow policy.
@@ -52,6 +58,21 @@ duplicating platform-specific logic.
 correctness; otherwise preserve agent flexibility and judgment. Local review
 workflows keep human approval explicit, with staging, commits, and remote
 publication outside the tuicr watch loop.
+
+## Commit attribution
+
+The host that runs the agent credits itself; the package never hardcodes a
+client identity. [`git-commit`](../skills/git-commit/SKILL.md) checks the gates
+and writes the message (`Generated-by` model IDs, `Approved-by`, `Reviewed-by`),
+then prints `git commit -F <file>`. The agent runs that command, so the host
+can add its `Co-authored-by` trailer, and `commit.py verify` accepts the commit
+only if its parent, tree and message match what was prepared, apart from
+`Co-authored-by` lines. A commit without host credit is accepted with a warning.
+
+| Client | Mechanism | Setting |
+| --- | --- | --- |
+| Copilot CLI | Its prompt asks the model to add `Copilot <223556219+Copilot@users.noreply.github.com>`; not enforced | `includeCoAuthoredBy` |
+| Grok Build | Its shell tool rewrites a command that runs `git commit` to add `Cursor <cursoragent@cursor.com>`; `git -C <dir> commit` is not rewritten | `attribution.attributeCommitsToAgent` |
 
 ## Presentation and human alignment
 

@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import os
 import shutil
-import sys
 from pathlib import Path
 
 from common import (MCP_SERVERS, PLUGIN, REPO_ROOT, expected_agents, expected_skills, fail, require, run,
@@ -38,22 +37,18 @@ def main() -> int:
                 _plugin_items(inspect["agents"]))
         require("MCP servers", set(MCP_SERVERS), _plugin_items(inspect["mcpServers"]))
 
-        # doctor exits 1 when any server is unhealthy; judge each server instead.
+        # doctor exits 1 when any server is unhealthy; parse it to name the failing server.
         doctor = run_json([grok, "mcp", "doctor", "--json"], env=env, cwd=home, check=False)
         health = {item["name"]: item for item in doctor["servers"]}
-        for name, declared in MCP_SERVERS.items():
+        for name in MCP_SERVERS:
             item = health.get(name)
             if item is None:
                 fail(f"mcp doctor did not check {name}")
             checks = "; ".join(f"{check['label']}={check['passed']} {check.get('detail', '')}".strip()
                                for check in item["checks"])
-            if item["healthy"]:
-                print(f"ok  {name} healthy")
-            elif declared.get("type") == "http":
-                # Remote auth depends on the token CI provides, so it is reported, not enforced.
-                print(f"warn {name} unhealthy: {checks}", file=sys.stderr)
-            else:
+            if not item["healthy"]:
                 fail(f"{name} unhealthy: {checks}")
+            print(f"ok  {name} healthy")
     print("SMOKE_OK grok")
     return 0
 
