@@ -371,8 +371,8 @@ def descendant_commands(root: int) -> list[str]:
 def pids_related(first: int, second: int) -> bool:
     """Whether the two PIDs are the same process or one descends from the other.
 
-    Used to bind a tmux pane to a Copilot CLI session: the session's lock PID
-    and the pane's PID are related when the session runs in that pane.
+    Used to bind a tmux pane to an agent session: the session's lock PID and
+    the pane's PID are related when the session runs in that pane.
     """
     return first == second or is_ancestor(first, second) or is_ancestor(second, first)
 

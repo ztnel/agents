@@ -2,7 +2,7 @@
 """Pin the root ``.mcp.json`` contract for the GitHub MCP server.
 
 Structural checks only (stdlib ``json``, no network): an http server named for
-GitHub, pointed at the official Copilot MCP endpoint, scoped to exactly the
+GitHub, pointed at the official GitHub MCP endpoint, scoped to exactly the
 ``repos`` and ``issues`` toolsets, carrying no credentials, and resolving its
 token at runtime through an inline ``gh auth token`` headers helper.
 """

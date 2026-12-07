@@ -1,6 +1,6 @@
 # skills
 
-Agent Skills packaged for discovery by GitHub Copilot CLI.
+Agent Skills packaged for discovery by any agent host that reads `skills/`.
 
 ## Public API
 
@@ -9,6 +9,6 @@ Each immediate child directory with a `SKILL.md` is a public skill. Shared suppo
 ## Design criteria
 
 Skills preserve the existing local workflow contracts while using the Agent
-Plugins `skills/` component location recognized by Copilot CLI. Keep reusable
+Plugins `skills/` component location every supported host recognizes. Keep reusable
 Python helpers in `_lib/skillkit` instead of duplicating platform logic in
 individual skills.

@@ -1,6 +1,6 @@
 # `github-issue`
 
-Standalone GitHub issue drafting and publication for Copilot CLI.
+Standalone GitHub issue drafting and publication for agent hosts.
 
 ## Public API
 

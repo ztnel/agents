@@ -8,7 +8,7 @@ provenance-table draft format:
 - Provenance rows: ``Identified by`` (a human email OR a concrete agent model
   ID), ``Authored by`` (all distinct model IDs, order-preserving, never human
   emails), ``Approved by`` (human email only -- never a model ID).
-- Placeholder or missing model IDs (``copilot-auto``, ``auto``, ``unknown``,
+- Placeholder or missing model IDs (``host-auto``, ``auto``, ``unknown``,
   blank) are rejected outright -- the format never invents identity.
 - Missing or invalid human email for ``Approved by`` is rejected; malformed
   identifiers for ``Identified by`` (neither a valid email nor a concrete
@@ -110,7 +110,7 @@ class IssueDraftFormatTest(unittest.TestCase):
             self.render(authored_by=["gpt-5.1", "  "])
 
     def test_rejects_placeholder_model_ids(self) -> None:
-        for placeholder in ("copilot-auto", "auto", "unknown", "Unknown", "AUTO"):
+        for placeholder in ("host-auto", "auto", "unknown", "Unknown", "AUTO"):
             with self.subTest(placeholder=placeholder):
                 with self.assertRaises(self.mod.ProvenanceError):
                     self.render(authored_by=["gpt-5.1", placeholder])
@@ -146,7 +146,7 @@ class IssueDraftFormatTest(unittest.TestCase):
         self.assertEqual(parsed.provenance.identified_by, "reporter@example.com")
 
     def test_identified_by_rejects_placeholder_model_ids(self) -> None:
-        for placeholder in ("copilot-auto", "auto", "unknown", "Unknown", "AUTO"):
+        for placeholder in ("host-auto", "auto", "unknown", "Unknown", "AUTO"):
             with self.subTest(placeholder=placeholder):
                 with self.assertRaises(self.mod.ProvenanceError):
                     self.render(identified_by=placeholder)

@@ -13,6 +13,7 @@ import argparse
 import asyncio
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -110,8 +111,11 @@ async def main(args: argparse.Namespace) -> None:
     run(SKILLS / "_toolkit/lib/ledger.py", "approve", "--repo", repo, "--report", closure["report"], cwd=repo)
     flags = run(SKILLS / "_toolkit/lib/ledger.py", "commit-flags", "--repo", repo, cwd=repo)
     authors = [line.split("=", 1)[1] for line in flags.splitlines() if line.startswith("AUTHOR_MODEL=")]
-    run(SKILLS / "git-commit/commit.py", "--description", "Add slugify", "--confirm-reviewed",
-        *[f"--author-model={a}" for a in authors], cwd=repo)
+    prepared = run(SKILLS / "git-commit/commit.py", "--description", "Add slugify", "--confirm-reviewed",
+                   *[f"--author-model={a}" for a in authors], cwd=repo)
+    command = next(line for line in prepared.splitlines() if line.strip().startswith("git commit -F"))
+    run(*shlex.split(command), cwd=repo)
+    run(SKILLS / "git-commit/commit.py", "verify", cwd=repo)
     run(SKILLS / "_toolkit/lib/ledger.py", "committed", "--repo", repo, cwd=repo)
     run("git", "push", cwd=repo)
     print("FAKE_AGENT_DONE", flush=True)

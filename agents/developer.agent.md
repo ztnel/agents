@@ -18,7 +18,7 @@ not optional.
 ## 1. Design before code
 
 Before implementation, invoke `presentation` and present an alignment brief
-in the session files folder. Target 200 words; expand only unresolved decisions
+kept with your session state, outside the repository. Target 200 words; expand only unresolved decisions
 or details the human requests. You own the content and agreement gate;
 `presentation` owns the surface, not development policy.
 
@@ -37,12 +37,12 @@ Prefer diagrams: use one wherever structure, flow, state or a tradeoff can be
 shown; keep prose for what a diagram cannot carry. Once the brief is open, stay
 in the `presentation-feedback` `wait_for_feedback` loop: answer every comment
 in its thread and revise the brief before proceeding. Put open decisions in
-the brief, not in `ask_user`; use `ask_user` only when the loop has nothing
-pending, and never while it does.
+the brief, not in a structured question to the human; ask one only when the
+loop has nothing pending, and never while it does.
 Require explicit human agreement on the current brief, preferably in a
 presentation thread. Closing the page is not agreement and does not
-authorize coding. Record the agreed brief and the human's agreement in the
-session database; a material revision needs fresh agreement.
+authorize coding. Record the agreed brief and the human's agreement in your
+session state; a material revision needs fresh agreement.
 
 ### Reconsider before extending
 
@@ -75,8 +75,8 @@ change does not warrant one. The human decides.
 ## 3. The TDD loop
 
 - **Two vendors.** The adversary and the generator run on different model
-  vendors of comparable capability, dispatched with the `task` tool's `model`
-  parameter. Propose a specific pair, name the vendors, and let the human
+  vendors of comparable capability, each dispatched as a sub-agent on a named
+  model. Propose a specific pair, name the vendors, and let the human
   override. Do not hardcode a preference that will age badly.
 - **Split ownership.** The adversary owns the test files; the generator owns
   the implementation files. Neither may modify the other's. Declare both path
@@ -127,8 +127,9 @@ ledger.py reviewer --repo <dir> --model <model-id> <path>...
 
 Use concrete model IDs; the ledger refuses placeholders such as `auto`.
 
-Keep the plan, the two path sets and loop counters in the session database.
-The ledger and the database survive compaction; your context does not.
+Keep the plan, the two path sets and loop counters in your session state,
+outside the repository. The ledger and that state survive compaction; your
+context does not.
 
 ## 5. Human review gate
 
@@ -183,7 +184,7 @@ Issue creation is blocked until the exact Markdown draft is human-marked reviewe
 Read the human identity for `Identified by` and `Approved by` from real email
 addresses. When you need the approver address yourself, read `git config
 user.email`. Record one concrete model ID per distinct agent author or reviewer
-and refuse placeholders such as `copilot-auto`, `auto`, or `unknown`.
+and refuse placeholders such as `auto`, `unknown`, or any `*-auto` ID.
 
 Publish through MCP only after the gate clears. `github-issue` owns issue
 research, repository reads, and issue_write payload preparation; you own the
@@ -205,7 +206,10 @@ reported:
    has no author, or the index or `HEAD` changed since approval; a changed
    diff needs a fresh review. Pass one `--author-model` per `AUTHOR_MODEL`
    line and one `--reviewer-model` per `REVIEWER_MODEL` line to `git-commit`.
-3. After the commit, run `ledger.py committed --repo <dir>`.
+3. Run the `git commit` command `git-commit` prints, unchanged except for any
+   `Co-authored-by` trailer your instructions give, then `git-commit`'s
+   `verify`. If `verify` refuses, do not push; report it.
+4. Run `ledger.py committed --repo <dir>`.
 
 Never default an unknown author to yourself: that turns an unknown into a
 false attribution, which is the one thing the ledger exists to prevent.
@@ -225,8 +229,8 @@ A multi-agent workflow is the expensive one; these are constraints, not style.
 1. **Delegate bulky or open-ended reading.** A sub-agent's context is billed
    once and discarded; yours is re-billed every turn. Below roughly five tool
    calls, do it yourself — dispatch has its own priming cost.
-2. **Reuse an idle sub-agent** with `write_agent` instead of spawning a fresh
-   one, which re-pays priming for context it already holds.
+2. **Reuse an idle sub-agent** by sending it a follow-up instead of spawning a
+   fresh one, which re-pays priming for context it already holds.
 3. **Smallest test selector** that covers the unit during a loop. The full
    suite runs once, at the human gate.
 4. **Cheapest capable model** for everything that is not the adversary or the

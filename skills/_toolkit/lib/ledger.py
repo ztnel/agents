@@ -46,7 +46,8 @@ from skillkit.gitio import git, is_repo  # noqa: E402
 from skillkit.paths import state_dir  # noqa: E402
 
 #: Model IDs that name no model; recording one would be a false attribution.
-PLACEHOLDERS = {"", "auto", "copilot-auto", "unknown"}
+#: Any ``*-auto`` ID is a router alias, not a model.
+PLACEHOLDERS = {"", "auto", "unknown"}
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS file_provenance (
@@ -87,7 +88,7 @@ def staged(repo: Path) -> list[str]:
 
 
 def model_id(model: str) -> str:
-    if model.strip().lower() in PLACEHOLDERS:
+    if model.strip().lower() in PLACEHOLDERS or model.strip().lower().endswith("-auto"):
         raise UsageError(f"not a concrete model ID: {model!r}")
     return model.strip()
 

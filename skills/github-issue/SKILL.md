@@ -33,7 +33,7 @@ Reuse `writer` only for concise prose, not for issue workflow policy.
    `Identified by`, `Authored by`, and `Approved by`. `Identified by` accepts a
    valid human email or a concrete model ID; `Authored by` is concrete model
    IDs only; `Approved by` is a valid human email only. Reject blanks,
-   placeholders such as `copilot-auto`, `auto`, and `unknown`, and malformed
+   placeholders such as `auto`, `unknown`, and any `*-auto` ID, and malformed
    human-looking identifiers. Never invent identity.
 7. **Use the official GitHub MCP issue tools.** Use `search_issues` for
    duplicate checks, `issue_read` for inspecting candidate duplicates and

@@ -16,8 +16,8 @@ Ask only when missing context would materially change the explanation.
 Start with the central idea and the smallest useful explanation; expand where
 the human needs depth. Prefer diagrams: use one wherever structure, flow, state
 or a tradeoff can be shown; add math and widgets when they clarify.
-Write a standalone explainer in the session files folder unless the human
-requests another location.
+Write a standalone explainer with your session state, outside the repository,
+unless the human requests another location.
 
 Verify every factual claim against a supporting source and attach citations
 using `presentation`'s syntax. Cite the underlying model for original diagrams

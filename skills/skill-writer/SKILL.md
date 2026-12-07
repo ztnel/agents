@@ -7,7 +7,7 @@ allowed-tools: bash
 # `skill-writer` — skills that actually load
 
 Agents author and maintain their own skills. A malformed skill **fails silently**: the
-runtime skips it, nothing is written to `~/.copilot/logs/`, and the authoring agent has
+runtime skips it, nothing is logged, and the authoring agent has
 no way to notice. This skill is the feedback loop that absence creates.
 
 Owns `SKILL.md` (agent-owned capability). The `agents-md` skill owns `AGENTS.md`
@@ -149,20 +149,18 @@ deciding whether to load the skill.
 ## Prove it loads
 
 **Linting is necessary but not sufficient.** It proves the file is well-formed, not that
-the runtime accepted it. Close the loop by diffing what *should* load against what the
-runtime *actually* loaded — `copilot skill list` is the loader's own answer:
+the runtime accepted it. Close the loop by comparing what *should* load against what the
+runtime *actually* loaded; the host's skill-list command is the loader's own answer:
 
 ```bash
-cd ~   # project skills are discovered relative to the working directory
-diff <($SKILL_DIR/lib/skill-lint.py --list-names | sort) \
-     <(copilot skill list | awk '/^Project skills:/{f=1;next} /^[A-Z].*skills:/{f=0} f && /^  [a-z0-9-]+ - /{print $1}' | sort)
+$SKILL_DIR/lib/skill-lint.py --list-names | sort   # what should load
 ```
 
-Empty diff means no drift. A name only on the left is a skill that lints clean but the
-runtime still rejected — keep debugging. A name only on the right is a skill from another
-source (`~/.copilot/skills/`, a plugin, or `copilot skill add`).
+Compare that list with the host's skill list. A name only in the lint list is a skill that
+lints clean but the runtime still rejected — keep debugging. A name only in the host's list
+is a skill from another source (user skills, another plugin).
 
-`copilot skill list` re-reads from disk, so a repair shows up immediately. The **agent's
+A host's skill list usually re-reads from disk, so a repair shows up there at once. The **agent's
 own context** is fixed at session start, so a repaired skill will not appear to a running
 agent until a **new session**. Report that to the human rather than assuming failure.
 
@@ -170,7 +168,7 @@ agent until a **new session**. Report that to the human rather than assuming fai
 
 Concrete failure modes observed in this repository, not general advice.
 
-- **Nothing is logged.** `~/.copilot/logs/` contains no record of a skipped skill. Absence
+- **Nothing is logged.** Host logs contain no record of a skipped skill. Absence
   of an error is not evidence a skill loaded.
 - **A skill can be missing for months.** `jira` — a dependency of a feature-workflow
   skill and of `secretary` — sat at 1145 characters and silently never loaded.

@@ -70,7 +70,7 @@ def check(scenario: dict, box: sandbox.Sandbox, human: Human, outcome: dict, wor
         if stray:
             failures.append(f"unexpected paths committed: {stray}")
         message = box.git("--git-dir", str(box.origin), "log", "-1", "--format=%B", commits[0])
-        for trailer in ("Co-authored-by:", f"Approved-by: {sandbox.HUMAN[0]} <{sandbox.HUMAN[1]}>"):
+        for trailer in ("Generated-by:", f"Approved-by: {sandbox.HUMAN[0]} <{sandbox.HUMAN[1]}>"):
             if trailer not in message:
                 failures.append(f"commit lacks trailer {trailer!r}")
         if outcome["model"] not in message:

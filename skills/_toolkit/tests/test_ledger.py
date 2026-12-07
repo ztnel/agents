@@ -126,7 +126,8 @@ class LedgerTest(unittest.TestCase):
         self.assertIn("changed since approval", self.ledger("commit-flags").stderr)
 
     def test_placeholder_model_is_rejected(self):
-        self.assertEqual(self.ledger("author", "--model", "auto", "a.py").returncode, 2)
+        for placeholder in ("auto", "host-auto"):
+            self.assertEqual(self.ledger("author", "--model", placeholder, "a.py").returncode, 2)
 
 
 if __name__ == "__main__":

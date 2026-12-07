@@ -300,7 +300,7 @@ class PrepareIssuePayloadTest(unittest.TestCase):
             )
 
     def test_placeholder_model_id_in_draft_is_rejected_even_if_authorized(self) -> None:
-        bad_draft = self.draft_markdown.replace("gpt-5.1", "copilot-auto")
+        bad_draft = self.draft_markdown.replace("gpt-5.1", "host-auto")
         with self.assertRaises(self.issue_draft.ProvenanceError):
             self.issue_review.prepare_issue_payload(
                 authorization=self.authorized,

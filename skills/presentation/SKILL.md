@@ -21,7 +21,7 @@ stdlib only). Every command prints JSON. Pass the same document path to each.
 
 Run this loop until the session is closed.
 
-1. **Build** the page: write `<topic>.md` in your session files folder, not the
+1. **Build** the page: write `<topic>.md` with your session state, outside the
    workspace (see *Authoring*).
 2. **Open** it → verify the JSON has a `url`, then start waiting at once. The
    first `open` starts the server; its tab opens when you first wait, so the
