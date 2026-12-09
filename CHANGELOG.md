@@ -13,7 +13,7 @@ All notable changes to this project will be documented in this file.
 - The package smoke test runs per client (`tests/smoke/copilot.py`, `tests/smoke/grok.py`), checking discovery without model calls. CI installs pinned Copilot CLI and Grok Build in a matrix; the live model check moves to the nightly `e2e-live` workflow.
 
 ### Added
-- The GitHub MCP server's `headersHelper` sends a `gh auth token` bearer header for clients without built-in GitHub auth.
+- The GitHub MCP server's `headersHelper` sends the github.com `gh auth token` as a bearer header for clients without built-in GitHub auth, even when `GH_HOST` selects another host.
 - `tests/test_host_neutral.py` fails when `skills/` or `agents/` name a client or a client tool.
 
 ### Fixed

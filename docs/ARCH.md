@@ -31,7 +31,7 @@ Each deviation was verified in GitHub Copilot CLI 1.0.108 and Grok Build 1.0.97 
 | Stdio servers omit `type`; GitHub uses `http` | `type` is required; `streamable-http` | Both clients default to stdio and accept `http` |
 | No `${PLUGIN_DATA}` | Plugin data directory for dependencies | No name expands in both clients; feedback servers are PEP 723 scripts whose environments live in uv's cache |
 | Root `agents/` | Client components go under reverse-domain `extensions` | Both clients discover `agents/` by convention; Grok ignores `extensions` |
-| `headersHelper` on the GitHub server | Closed server schema | Grok needs a bearer token from `gh auth token`; Copilot ignores the key and authenticates itself |
+| `headersHelper` on the GitHub server | Closed server schema | Grok needs a bearer token from `gh auth token --hostname github.com`, pinned so `GH_HOST` never sends another host's token; Copilot ignores the key and authenticates itself |
 
 ## Design criteria
 

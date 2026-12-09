@@ -4,7 +4,7 @@
 Structural checks only (stdlib ``json``, no network): an http server named for
 GitHub, pointed at the official GitHub MCP endpoint, scoped to exactly the
 ``repos`` and ``issues`` toolsets, carrying no credentials, and resolving its
-token at runtime through an inline ``gh auth token`` headers helper.
+github.com token at runtime through an inline ``gh auth token`` headers helper.
 """
 
 from __future__ import annotations
@@ -94,7 +94,7 @@ class McpConfigContractTest(unittest.TestCase):
         helper = self.data["mcpServers"]["github"]["headersHelper"]
         with tempfile.TemporaryDirectory() as bin_dir:
             gh = Path(bin_dir) / "gh"
-            gh.write_text('#!/bin/sh\n[ "$*" = "auth token" ] && echo stub-token\n')
+            gh.write_text('#!/bin/sh\n[ "$*" = "auth token --hostname github.com" ] && echo stub-token\n')
             gh.chmod(0o755)
             env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"}
             out = subprocess.run(["sh", "-c", helper], env=env, capture_output=True, text=True, check=True).stdout

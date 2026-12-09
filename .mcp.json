@@ -24,7 +24,7 @@
       "headers": {
         "X-MCP-Toolsets": "repos,issues"
       },
-      "headersHelper": "printf '{\"Authorization\":\"Bearer %s\"}' \"$(gh auth token)\""
+      "headersHelper": "printf '{\"Authorization\":\"Bearer %s\"}' \"$(gh auth token --hostname github.com)\""
     }
   }
 }
