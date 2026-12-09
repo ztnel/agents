@@ -1,25 +1,29 @@
 #!/usr/bin/env python3
-"""Pin the root ``mcp.json`` Agent Plugins 1.0 contract for the GitHub MCP server.
+"""Pin the root ``.mcp.json`` contract for the GitHub MCP server.
 
-Structural checks only (stdlib ``json``, no network): a streamable-http server
-named for GitHub, pointed at the official Copilot MCP endpoint, scoped to
-exactly the ``repos`` and ``issues`` toolsets, and carrying no credentials.
+Structural checks only (stdlib ``json``, no network): an http server named for
+GitHub, pointed at the official GitHub MCP endpoint, scoped to exactly the
+``repos`` and ``issues`` toolsets, carrying no credentials, and resolving its
+github.com token at runtime through an inline ``gh auth token`` headers helper.
 """
 
 from __future__ import annotations
 
 import json
+import os
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
-MCP_JSON = Path(__file__).resolve().parents[3] / "mcp.json"
+ROOT = Path(__file__).resolve().parents[3]
+MCP_JSON = ROOT / ".mcp.json"
 
-EXPECTED_SCHEMA = "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json"
 EXPECTED_URL = "https://api.githubcopilot.com/mcp/"
 EXPECTED_TOOLSETS = "repos,issues"
 
 #: Property names that must never appear anywhere in the document: a
-#: streamable-http server authenticates via the platform, not an embedded
+#: the token comes from the client or ``headersHelper``, never an embedded
 #: secret.
 CREDENTIAL_KEYS = {
     "authorization",
@@ -46,7 +50,7 @@ def _find_credential_keys(node: object, found: set[str]) -> None:
 
 
 class McpConfigContractTest(unittest.TestCase):
-    """``mcp.json`` at the repo root must declare the GitHub MCP server."""
+    """``.mcp.json`` at the repo root must declare the GitHub MCP server."""
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -59,12 +63,8 @@ class McpConfigContractTest(unittest.TestCase):
     def test_mcp_json_exists_at_repo_root(self) -> None:
         self.assertTrue(self.exists, f"expected {MCP_JSON} to exist")
 
-    def test_declares_the_agent_plugins_schema(self) -> None:
-        self.assertIsNotNone(self.data, "mcp.json is missing or unparseable")
-        self.assertEqual(self.data.get("$schema"), EXPECTED_SCHEMA)
-
     def test_has_exactly_one_github_mcp_server(self) -> None:
-        self.assertIsNotNone(self.data, "mcp.json is missing or unparseable")
+        self.assertIsNotNone(self.data, ".mcp.json is missing or unparseable")
         servers = self.data.get("mcpServers", {})
         self.assertIsInstance(servers, dict)
         github_servers = {
@@ -78,19 +78,30 @@ class McpConfigContractTest(unittest.TestCase):
             f"expected exactly one server pointed at {EXPECTED_URL}, found {list(servers)}",
         )
 
-    def test_server_is_streamable_http_to_the_official_endpoint(self) -> None:
-        self.assertIsNotNone(self.data, "mcp.json is missing or unparseable")
+    def test_server_is_http_to_the_official_endpoint(self) -> None:
+        self.assertIsNotNone(self.data, ".mcp.json is missing or unparseable")
         servers = self.data.get("mcpServers", {})
         server = next(
             (cfg for cfg in servers.values() if isinstance(cfg, dict) and cfg.get("url") == EXPECTED_URL),
             None,
         )
         self.assertIsNotNone(server, "no server configured for the GitHub MCP endpoint")
-        self.assertEqual(server.get("type"), "streamable-http")
+        self.assertEqual(server.get("type"), "http")
         self.assertEqual(server.get("url"), EXPECTED_URL)
 
+    def test_headers_helper_prints_gh_bearer_header(self) -> None:
+        self.assertIsNotNone(self.data, ".mcp.json is missing or unparseable")
+        helper = self.data["mcpServers"]["github"]["headersHelper"]
+        with tempfile.TemporaryDirectory() as bin_dir:
+            gh = Path(bin_dir) / "gh"
+            gh.write_text('#!/bin/sh\n[ "$*" = "auth token --hostname github.com" ] && echo stub-token\n')
+            gh.chmod(0o755)
+            env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"}
+            out = subprocess.run(["sh", "-c", helper], env=env, capture_output=True, text=True, check=True).stdout
+        self.assertEqual(json.loads(out), {"Authorization": "Bearer stub-token"})
+
     def test_toolsets_are_exactly_repos_and_issues(self) -> None:
-        self.assertIsNotNone(self.data, "mcp.json is missing or unparseable")
+        self.assertIsNotNone(self.data, ".mcp.json is missing or unparseable")
         servers = self.data.get("mcpServers", {})
         server = next(
             (cfg for cfg in servers.values() if isinstance(cfg, dict) and cfg.get("url") == EXPECTED_URL),
@@ -106,14 +117,14 @@ class McpConfigContractTest(unittest.TestCase):
         self.assertEqual(headers["X-MCP-Toolsets"], EXPECTED_TOOLSETS)
 
     def test_no_embedded_credentials_or_secrets(self) -> None:
-        self.assertIsNotNone(self.data, "mcp.json is missing or unparseable")
+        self.assertIsNotNone(self.data, ".mcp.json is missing or unparseable")
         found: set[str] = set()
         _find_credential_keys(self.data, found)
-        self.assertEqual(found, set(), f"mcp.json must not embed credential-shaped keys: {found}")
+        self.assertEqual(found, set(), f".mcp.json must not embed credential-shaped keys: {found}")
 
     def test_document_has_no_additional_top_level_properties(self) -> None:
-        self.assertIsNotNone(self.data, "mcp.json is missing or unparseable")
-        self.assertEqual(set(self.data.keys()), {"$schema", "mcpServers"})
+        self.assertIsNotNone(self.data, ".mcp.json is missing or unparseable")
+        self.assertEqual(set(self.data.keys()), {"mcpServers"})
 
 
 if __name__ == "__main__":

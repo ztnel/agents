@@ -131,7 +131,7 @@ Options:
   4) Keep both, scoped so they don't overlap  (only if genuinely non-overlapping)
 ```
 
-Use the `ask_user` tool for the decision. For a safety-critical override, require
+Ask the human a structured question for the decision. For a safety-critical override, require
 the human to state the override explicitly — an implied "yes" is not enough.
 
 ## Scripts (`lib/`)

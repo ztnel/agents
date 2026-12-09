@@ -34,7 +34,7 @@ Each run gets a temp root with its own `XDG_STATE_HOME` and `XDG_DATA_HOME`, a b
 The hidden `acceptance` test is copied into a fresh clone of the pushed origin and must pass. A run fails on any of the following:
 
 - wrong commit count or stray paths
-- missing `Co-authored-by` or `Approved-by` trailers
+- missing `Generated-by` or `Approved-by` trailers
 - unanswered comments or unclean review closure
 - a stalled agent that needed a nudge
 - exceeding `max_minutes`

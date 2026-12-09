@@ -12,7 +12,7 @@ from typing import Iterable
 
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _MODEL_ID_RE = re.compile(r"^[a-z0-9]+(?:[.-][a-z0-9]+)+$")
-_PLACEHOLDER_MODELS = {"copilot-auto", "auto", "unknown"}
+_PLACEHOLDER_MODELS = {"auto", "unknown"}
 _PROVENANCE_HEADING = "## Provenance"
 _PROVENANCE_LABELS = ("Identified by", "Authored by", "Approved by")
 
@@ -48,11 +48,16 @@ def _require_email(value: str, field_name: str) -> str:
     return email
 
 
+def _is_placeholder(value: str) -> bool:
+    """Whether a model ID names no model; any ``*-auto`` ID is a router alias."""
+    return value.casefold() in _PLACEHOLDER_MODELS or value.casefold().endswith("-auto")
+
+
 def _require_model_id(value: str, field_name: str) -> str:
     model_id = value.strip()
     if not model_id:
         raise ProvenanceError(f"{field_name} is required")
-    if model_id.casefold() in _PLACEHOLDER_MODELS:
+    if _is_placeholder(model_id):
         raise ProvenanceError(f"placeholder model ID is not allowed: {model_id}")
     if "@" in model_id:
         raise ProvenanceError(f"{field_name} must be a concrete model ID, not an email")
@@ -67,7 +72,7 @@ def _require_identified_by(value: str) -> str:
     identified_by = value.strip()
     if not identified_by:
         raise ProvenanceError("identified_by is required")
-    if identified_by.casefold() in _PLACEHOLDER_MODELS:
+    if _is_placeholder(identified_by):
         raise ProvenanceError(f"placeholder model ID is not allowed: {identified_by}")
     if "@" in identified_by:
         return _require_email(identified_by, "identified_by")

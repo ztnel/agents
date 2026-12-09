@@ -3,19 +3,16 @@
 [![CI](https://img.shields.io/github/actions/workflow/status/ztnel/agents/ci.yml?branch=main)](https://github.com/ztnel/agents/actions/workflows/ci.yml?query=branch%3Amain)
 [![Latest release](https://img.shields.io/github/v/release/ztnel/agents?display_name=tag)](https://github.com/ztnel/agents/releases/latest)
 
-GitHub Copilot CLI plugin for personal agent infrastructure.
+Agent plugin for personal agent infrastructure, supporting GitHub Copilot CLI and Grok Build.
 
-## Standard
+## Layout
 
-This repository is an [Agent Plugins 1.0.0](https://agent-plugins.org/specification) package. The canonical schema identifier in `plugin.json` pins the package format to exactly `1.0.0`.
+The package follows [Agent Plugins 1.0.0](https://agent-plugins.org/specification) except where a simpler structure loads in every supported client; see [spec deviations](docs/ARCH.md#spec-deviations).
 
-- `plugin.json` is the Copilot plugin manifest.
-- `mcp.json` configures the GitHub MCP endpoint and the skill-owned review-feedback servers.
+- `plugin.json` is the plugin manifest.
+- `.mcp.json` configures the GitHub MCP endpoint and the skill-owned review-feedback servers.
 - `skills/` contains Agent Skills discovered as immediate child directories with `SKILL.md`.
-- `com.github.copilot/` contains Copilot CLI custom agents exposed through the manifest extension namespace.
-
-This repository supports GitHub Copilot CLI only. Compatibility with other
-clients is not tested or maintained.
+- `agents/` contains custom agents.
 
 ## Install
 
@@ -34,9 +31,17 @@ git clone --branch <version> --depth 1 https://github.com/ztnel/agents.git
 copilot --plugin-dir ./agents
 ```
 
-Copilot loads the skills, the custom agents under `com.github.copilot/`, and the
-root MCP configuration.
+Grok Build installs a tagged release directly; reinstall after updating:
+
+```console
+grok plugin install ztnel/agents@<version> --trust
+```
+
+Both clients load the skills, the custom agents under `agents/`, and `.mcp.json`.
+Start a custom agent as the main agent with `copilot --agent agents:<name>` (or `/agent agents:<name>`) or `grok --agent agents:<name>`.
 The review-feedback servers require `uv`; see the [shared feedback contract](skills/_lib/README.md).
+Grok's GitHub MCP connection requires `gh auth login`.
+Commits made through the `git-commit` skill record author models, the approver and reviewers, not the client, so a client's own commit-credit setting has no effect. See [commit provenance](docs/ARCH.md#commit-provenance).
 
 ## Documentation
 

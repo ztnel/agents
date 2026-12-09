@@ -2,6 +2,23 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.6.0] - 2026-12-06
+
+### Changed
+- One package layout for GitHub Copilot CLI and Grok Build: `plugin.json` drops `$schema` and `extensions`, `mcp.json` becomes `.mcp.json` with `${CLAUDE_PLUGIN_ROOT}`, and custom agents move to root `agents/`. Deviations from Agent Plugins 1.0.0 are recorded in `docs/ARCH.md`.
+- Review-feedback servers run as locked PEP 723 scripts (`uv run --frozen --script`) instead of a project environment under `${PLUGIN_DATA}`.
+- Commits no longer identify the client: `commit.py` records author models on a `Generated-by` line instead of Copilot `Co-authored-by` credit. `--author-model` is required; `$COPILOT_MODEL` is no longer read.
+- Placeholder model IDs are `auto`, `unknown` and any `*-auto` router alias, in `ledger.py` and `github-issue`.
+- Skills, custom agents and `skill-writer` describe capabilities instead of naming a client or its tools.
+- The package smoke test runs per client (`tests/smoke/copilot.py`, `tests/smoke/grok.py`), checking discovery without model calls. CI installs pinned Copilot CLI and Grok Build in a matrix; the live model check moves to the nightly `e2e-live` workflow.
+
+### Added
+- The GitHub MCP server's `headersHelper` sends the github.com `gh auth token` as a bearer header for clients without built-in GitHub auth, even when `GH_HOST` selects another host.
+- `tests/test_host_neutral.py` fails when `skills/` or `agents/` name a client or a client tool.
+
+### Fixed
+- `ledger.py approve` accepts reviewed renames: the staged-set check lists both the deleted and added path. A refusal after staging now leaves the index empty.
+
 ## [0.5.0] - 2026-11-10
 
 ### Added

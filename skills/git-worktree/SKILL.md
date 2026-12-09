@@ -122,7 +122,7 @@ created a sibling `build-<branch>/` directory, remove it manually.
 # Agent A starts feat/foo
 $SKILL_DIR/worktree_new.py feat/foo
 # -> created /home/cs/.worktrees/repo/feat/foo
-# (open new shell there, start a Copilot session)
+# (open new shell there, start an agent session)
 
 # Agent B starts feat/bar in parallel
 $SKILL_DIR/worktree_new.py feat/bar

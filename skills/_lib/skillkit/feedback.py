@@ -483,7 +483,7 @@ def create_server(name: str, instructions: str, reviews: Reviews) -> FastMCP:
 
         Call this right after connect_review and again after acknowledging each
         batch or timeout, until closure. Comments left while you are elsewhere
-        (including ask_user) wait here unanswered. Occupies a tool call; it does
+        (including during a question to the human) wait here unanswered. Occupies a tool call; it does
         not wake an idle agent. Cancellation never consumes feedback.
         """
         return await reviews.wait(review_id, timeout_seconds, author)

@@ -4,26 +4,46 @@ See the maintained [infrastructure megadrawing](INFRASTRUCTURE.md) for the curre
 
 ## Package layout
 
-The repository uses [Agent Plugins 1.0.0](https://agent-plugins.org/specification).
-The schema identifier in [`plugin.json`](../plugin.json) pins the package format
-to exactly `1.0.0`; the manifest's `version` tracks plugin releases separately.
+One package serves every supported client. It follows
+[Agent Plugins 1.0.0](https://agent-plugins.org/specification) except where a
+simpler structure loads in every client (see [spec deviations](#spec-deviations)).
+The manifest's `version` tracks plugin releases.
 
 | Path | Responsibility |
 | --- | --- |
-| `plugin.json` | Plugin manifest and Copilot extension registration |
-| `mcp.json` | GitHub MCP endpoint and skill-owned review-feedback servers |
+| `plugin.json` | Plugin manifest |
+| `.mcp.json` | GitHub MCP endpoint and skill-owned review-feedback servers |
 | `skills/<name>/SKILL.md` | Discoverable skill contract and activation description |
 | `skills/_lib/skillkit/` | Shared Python primitives for processes, paths, Git, tmux, review sessions, and the review-feedback contract |
 | `skills/tmux/` | Terminal pane management; application skills expose commands and custom agents choose where they run |
-| `com.github.copilot/agents/` | Copilot CLI custom agents that compose skills into workflows |
-| `tests/` | Repository regression and package-discovery harnesses |
+| `agents/` | Custom agents that compose skills into workflows |
+| `tests/` | Regression harness, end-to-end workflow runs and per-client discovery smoke tests (`tests/smoke/<client>.py`) |
+
+### Spec deviations
+
+Each deviation was verified in GitHub Copilot CLI 1.0.108 and Grok Build 1.0.97 (internal version 2.0.6).
+
+| Deviation | Spec rule | Why |
+| --- | --- | --- |
+| No `$schema` in `plugin.json` or `.mcp.json` | Manifest declares the spec version | With `$schema`, Copilot switches to spec mode and ignores `.mcp.json` and root `agents/` |
+| `.mcp.json`, not `mcp.json` | MCP config lives in `mcp.json` | Grok ignores `mcp.json`; one file serves both clients |
+| `${CLAUDE_PLUGIN_ROOT}`, not `${PLUGIN_ROOT}` | Spec placeholders | Grok does not expand `${PLUGIN_ROOT}`; both expand `${CLAUDE_PLUGIN_ROOT}` |
+| Stdio servers omit `type`; GitHub uses `http` | `type` is required; `streamable-http` | Both clients default to stdio and accept `http` |
+| No `${PLUGIN_DATA}` | Plugin data directory for dependencies | No name expands in both clients; feedback servers are PEP 723 scripts whose environments live in uv's cache |
+| Root `agents/` | Client components go under reverse-domain `extensions` | Both clients discover `agents/` by convention; Grok ignores `extensions` |
+| `headersHelper` on the GitHub server | Closed server schema | Grok needs a bearer token from `gh auth token --hostname github.com`, pinned so `GH_HOST` never sends another host's token; Copilot ignores the key and authenticates itself |
 
 ## Design criteria
 
-**Copilot CLI is the supported client.** Installation and runtime behavior are
-designed for it; cross-client compatibility is not tested or maintained. Custom
-agents use the `com.github.copilot` reverse-domain extension namespace because
-Agent Plugins 1.0.0 does not define a core custom-agent component.
+**Supported clients are GitHub Copilot CLI and Grok Build.** Prefer the
+simplest structure both load over specification conformance; verify each
+deviation in both and record it under [spec deviations](#spec-deviations).
+
+**Shared content is host-neutral.** Skills and agents describe capabilities
+(ask the human a structured question, run a sub-agent on a named model), never
+a client or its tool names. Client facts live only in package-root files,
+per-client smoke tests, CI and the user's own configuration.
+[`tests/test_host_neutral.py`](../tests/test_host_neutral.py) enforces this.
 
 **Skills own capabilities; agents own orchestration.** Each skill is standalone
 and must not depend on another skill's implementation. Custom agents compose
@@ -38,6 +58,15 @@ duplicating platform-specific logic.
 correctness; otherwise preserve agent flexibility and judgment. Local review
 workflows keep human approval explicit, with staging, commits, and remote
 publication outside the tuicr watch loop.
+
+## Commit provenance
+
+[`git-commit`](../skills/git-commit/SKILL.md) checks the gates and commits the
+staged changes itself, recording the author models (`Generated-by`), the
+approving human (`Approved-by`) and the reviewers (`Reviewed-by`). It does not
+identify the client that ran the agent: client identity would couple the
+package to each client for little value, so a client's own commit-credit
+setting has no effect on these commits.
 
 ## Presentation and human alignment
 
