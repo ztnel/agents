@@ -33,7 +33,7 @@ jobs:
 
       - name: Install tuicr for the end-to-end review run
         run: |
-          curl -fsSL https://github.com/agavra/tuicr/releases/download/v0.28.0/tuicr-0.28.0-x86_64-unknown-linux-gnu.tar.gz \
+          curl -fsSL https://github.com/agavra/tuicr/releases/download/v0.30.0/tuicr-0.30.0-x86_64-unknown-linux-gnu.tar.gz \
             | sudo tar xz -C /usr/local/bin tuicr
           tuicr --version
 

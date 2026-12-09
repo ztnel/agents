@@ -43,7 +43,11 @@ class Isolated:
 class TuicrConformanceTest(Isolated, Conformance, unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.isolate()
-        fixture = self.root / "fixture.json"
+        # tuicr 0.29+ writes edits back to a --session file instead of importing
+        # it, so the fixture goes straight into the isolated session store.
+        store = self.root / ("Library/Application Support" if sys.platform == "darwin" else "data")
+        fixture = store / "tuicr/reviews/sessions/fixture.json"
+        fixture.parent.mkdir(parents=True)
         fixture.write_text(json.dumps({
             "version": "1.3", "id": "feedback-test-review", "files": {},
             "repo_path": str(self.root), "base_commit": "abc", "head_commit": "abc",

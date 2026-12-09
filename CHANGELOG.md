@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Changed
+- CI tests against tuicr 0.30.0.
+
 ## [0.6.0] - 2026-12-08
 
 ### Changed
