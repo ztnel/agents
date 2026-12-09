@@ -1,25 +1,21 @@
 #!/usr/bin/env python3
-"""git-commit skill: prepare a provenance-stamped commit and verify the result.
+"""git-commit skill: commit staged changes with a provenance trailer block.
 
-The agent runs the printed ``git commit`` command itself, so the host that
-runs the agent can add its own ``Co-authored-by`` credit. Message::
+Message::
 
     <description>
 
     Generated-by: <author-model-1>, <author-model-2>
     Approved-by: <name> <email>
     Reviewed-by: <name> <email>, <reviewer-model-1>
-    Co-authored-by: ...            (added by the host, if it credits itself)
 
-The human-review gate is never bypassed: nothing is prepared without
+The human-review gate is never bypassed: nothing is committed without
 ``--confirm-reviewed``. This script never stages and never pushes.
 """
 
 from __future__ import annotations
 
 import argparse
-import json
-import shlex
 import sys
 from pathlib import Path
 
@@ -30,9 +26,6 @@ from skillkit.errors import SkillError  # noqa: E402
 from skillkit.proc import run  # noqa: E402
 
 _ERROR_PREFIX = "commit.py: error:"
-MESSAGE_FILE = "AGENTS_COMMIT_MSG"
-STATE_FILE = "AGENTS_COMMIT.json"
-HOST_TRAILER = "co-authored-by:"
 
 
 class CommitError(SkillError):
@@ -43,14 +36,12 @@ class CommitError(SkillError):
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
-    """Parse the prepare command line."""
+    """Parse the command line."""
     parser = argparse.ArgumentParser(
         prog="commit.py",
-        usage='commit.py --description "<one sentence>" --author-model <id> --confirm-reviewed [options]\n'
-        "       commit.py verify",
+        usage='commit.py --description "<one sentence>" --author-model <id> --confirm-reviewed [options]',
         description=(
-            "Prepares a commit of the changes the human has already staged and prints the\n"
-            "git commit command to run. After running it, run `commit.py verify`.\n"
+            "Commits the changes the human has already staged, with a provenance trailer block.\n"
             "Never stages anything itself and never pushes."
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -101,12 +92,6 @@ def git(*args: str) -> str:
     return result.stdout.strip()
 
 
-def state_paths() -> tuple[Path, Path]:
-    """The prepared message and its state, inside the git directory."""
-    git_dir = Path(git("rev-parse", "--absolute-git-dir"))
-    return git_dir / MESSAGE_FILE, git_dir / STATE_FILE
-
-
 def resolve_approver(override: str) -> str:
     """The approver identity as ``Name <email>``.
 
@@ -145,12 +130,12 @@ def build_message(description: str, authors: list[str], approver: str, reviewers
     )
 
 
-def prepare(argv: list[str]) -> int:
-    """Check the gates, write the message and print the command to run.
+def main(argv: list[str]) -> int:
+    """Check the gates, then commit the staged changes with the trailer block.
 
     Raises:
         CommitError: Not inside a work tree, the review gate not asserted, no
-            description or author model, or nothing staged.
+            description or author model, nothing staged, or git refused.
     """
     args = parse_args(argv)
     if not run(["git", "rev-parse", "--is-inside-work-tree"]).ok:
@@ -176,71 +161,13 @@ def prepare(argv: list[str]) -> int:
         )
 
     message = build_message(args.description, args.author_model, approver, args.reviewer_model)
-    message_path, state_path = state_paths()
-    message_path.write_text(message, encoding="utf-8")
-    state = {
-        "parent": run(["git", "rev-parse", "--verify", "-q", "HEAD"]).stdout.strip(),
-        "tree": git("write-tree"),
-        "message": message,
-    }
-    state_path.write_text(json.dumps(state), encoding="utf-8")
-
-    print(f"Prepared {message_path}")
-    print("Run this command in this repository. If your instructions give a Co-authored-by")
-    print("trailer, add it with --trailer; change nothing else:")
-    print()
-    print(f"    git commit -F {shlex.quote(str(message_path))}")
-    print()
-    print(f"Then run: {Path(__file__).resolve()} verify")
-    return 0
-
-
-def verify() -> int:
-    """Check that HEAD is the prepared commit plus host credit only.
-
-    Raises:
-        CommitError: Nothing prepared, or HEAD differs from the prepared
-            parent, tree or message.
-    """
-    message_path, state_path = state_paths()
-    if not state_path.is_file():
-        raise CommitError("no prepared commit; run commit.py --description ... first")
-    state = json.loads(state_path.read_text(encoding="utf-8"))
-    parent = run(["git", "rev-parse", "--verify", "-q", "HEAD^"]).stdout.strip()
-    if parent != state["parent"]:
-        raise CommitError("HEAD is not a single new commit on the prepared parent")
-    if git("rev-parse", "HEAD^{tree}") != state["tree"]:
-        raise CommitError("HEAD does not contain the prepared staged tree")
-
-    lines = git("log", "-1", "--format=%B").splitlines()
-    credits = [line for line in lines if line.lower().startswith(HOST_TRAILER)]
-    rest = "\n".join(line for line in lines if not line.lower().startswith(HOST_TRAILER)).rstrip()
-    if rest != state["message"].rstrip():
-        raise CommitError(
-            "HEAD's message differs from the prepared message; only Co-authored-by "
-            "trailers may be added. The commit is local; do not push it"
-        )
-
-    message_path.unlink(missing_ok=True)
-    state_path.unlink()
-    for credit in credits:
-        print(f"Host credit: {credit.split(':', 1)[1].strip()}")
-    if not credits:
-        print("warning: no Co-authored-by trailer; the host did not credit itself "
-              "(its attribution setting may be off)", file=sys.stderr)
+    committed = run(["git", "commit", "-q", "--cleanup=verbatim", "-F", "-"], input_text=message)
+    if not committed.ok:
+        raise CommitError(f"git commit failed: {committed.stderr.strip()}")
     short = git("rev-parse", "--short", "HEAD")
     branch = git("rev-parse", "--abbrev-ref", "HEAD")
-    print(f"Verified {short} on {branch}. Not pushed; pushing is the calling workflow's decision.")
+    print(f"Committed {short} on {branch}. Not pushed; pushing is the calling workflow's decision.")
     return 0
-
-
-def main(argv: list[str]) -> int:
-    """Entry point: ``verify`` or prepare."""
-    if argv[:1] == ["verify"]:
-        if len(argv) > 1:
-            raise CommitError(f"unknown argument: {argv[1]}")
-        return verify()
-    return prepare(argv)
 
 
 if __name__ == "__main__":

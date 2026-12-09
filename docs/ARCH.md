@@ -59,20 +59,14 @@ correctness; otherwise preserve agent flexibility and judgment. Local review
 workflows keep human approval explicit, with staging, commits, and remote
 publication outside the tuicr watch loop.
 
-## Commit attribution
+## Commit provenance
 
-The host that runs the agent credits itself; the package never hardcodes a
-client identity. [`git-commit`](../skills/git-commit/SKILL.md) checks the gates
-and writes the message (`Generated-by` model IDs, `Approved-by`, `Reviewed-by`),
-then prints `git commit -F <file>`. The agent runs that command, so the host
-can add its `Co-authored-by` trailer, and `commit.py verify` accepts the commit
-only if its parent, tree and message match what was prepared, apart from
-`Co-authored-by` lines. A commit without host credit is accepted with a warning.
-
-| Client | Mechanism | Setting |
-| --- | --- | --- |
-| Copilot CLI | Its prompt asks the model to add `Copilot <223556219+Copilot@users.noreply.github.com>`; not enforced | `includeCoAuthoredBy` |
-| Grok Build | Its shell tool rewrites a command that runs `git commit` to add `Cursor <cursoragent@cursor.com>`; `git -C <dir> commit` is not rewritten | `attribution.attributeCommitsToAgent` |
+[`git-commit`](../skills/git-commit/SKILL.md) checks the gates and commits the
+staged changes itself, recording the author models (`Generated-by`), the
+approving human (`Approved-by`) and the reviewers (`Reviewed-by`). It does not
+identify the client that ran the agent: client identity would couple the
+package to each client for little value, so a client's own commit-credit
+setting has no effect on these commits.
 
 ## Presentation and human alignment
 

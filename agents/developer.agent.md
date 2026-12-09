@@ -206,10 +206,7 @@ reported:
    has no author, or the index or `HEAD` changed since approval; a changed
    diff needs a fresh review. Pass one `--author-model` per `AUTHOR_MODEL`
    line and one `--reviewer-model` per `REVIEWER_MODEL` line to `git-commit`.
-3. Run the `git commit` command `git-commit` prints, unchanged except for any
-   `Co-authored-by` trailer your instructions give, then `git-commit`'s
-   `verify`. If `verify` refuses, do not push; report it.
-4. Run `ledger.py committed --repo <dir>`.
+3. After the commit, run `ledger.py committed --repo <dir>`.
 
 Never default an unknown author to yourself: that turns an unknown into a
 false attribution, which is the one thing the ledger exists to prevent.

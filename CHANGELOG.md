@@ -7,7 +7,7 @@ All notable changes to this project will be documented in this file.
 ### Changed
 - One package layout for GitHub Copilot CLI and Grok Build: `plugin.json` drops `$schema` and `extensions`, `mcp.json` becomes `.mcp.json` with `${CLAUDE_PLUGIN_ROOT}`, and custom agents move to root `agents/`. Deviations from Agent Plugins 1.0.0 are recorded in `docs/ARCH.md`.
 - Review-feedback servers run as locked PEP 723 scripts (`uv run --frozen --script`) instead of a project environment under `${PLUGIN_DATA}`.
-- The client running the agent credits itself on commits. `commit.py` writes the message to a file in the git directory, with author models on a `Generated-by` line, and prints the `git commit -F` command for the agent to run; `commit.py verify` then checks the commit matches what was prepared, apart from added `Co-authored-by` lines. `--author-model` is required; `$COPILOT_MODEL` is no longer read.
+- Commits no longer identify the client: `commit.py` records author models on a `Generated-by` line instead of Copilot `Co-authored-by` credit. `--author-model` is required; `$COPILOT_MODEL` is no longer read.
 - Placeholder model IDs are `auto`, `unknown` and any `*-auto` router alias, in `ledger.py` and `github-issue`.
 - Skills, custom agents and `skill-writer` describe capabilities instead of naming a client or its tools.
 - The package smoke test runs per client (`tests/smoke/copilot.py`, `tests/smoke/grok.py`), checking discovery without model calls. CI installs pinned Copilot CLI and Grok Build in a matrix; the live model check moves to the nightly `e2e-live` workflow.

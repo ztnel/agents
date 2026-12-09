@@ -1,6 +1,6 @@
 ---
 name: git-commit
-description: "Commit reviewed, already-staged changes with a provenance trailer block: Generated-by lists each distinct author model (a commit can mix authors, e.g. a generator wrote the implementation and the adversary the tests), Approved-by the local human's git identity, and Reviewed-by the human approver first, then any agent reviewer model IDs. Prepares the message and prints the git commit command for the agent to run, so the host can add its own Co-authored-by credit, then verifies the result. Never stages anything; never pushes. Use when a human asks to commit reviewed changes and wants authorship and review provenance recorded in the commit message."
+description: "Commit reviewed, already-staged changes with a provenance trailer block: Generated-by lists each distinct author model (a commit can mix authors, e.g. a generator wrote the implementation and the adversary the tests), Approved-by the local human's git identity, and Reviewed-by the human approver first, then any agent reviewer model IDs. Never stages anything; never pushes. Use when a human asks to commit reviewed changes and wants authorship and review provenance recorded in the commit message."
 allowed-tools: bash
 ---
 
@@ -14,9 +14,6 @@ produced and approved the change:
 - the **human approver** (local git identity), and
 - the **reviewers** (the human approver, plus any number of agent reviewers).
 
-The agent runs the `git commit` itself, so the host running the agent can add its
-own `Co-authored-by` credit; the script never commits.
-
 The script is `$SKILL_DIR/commit.py`. `$SKILL_DIR` is the directory containing this SKILL.md. Run scripts by that
 absolute path, directly; they have shebangs, so never prefix `python`.
 
@@ -28,7 +25,6 @@ absolute path, directly; they have shebangs, so never prefix `python`.
 Generated-by: <author-model-1>, <author-model-2>
 Approved-by: <name> <email>
 Reviewed-by: <name> <email>, <reviewer-model-1>, <reviewer-model-2>
-Co-authored-by: <host credit, added by the host if it credits itself>
 ```
 
 - **Description**: the commit subject. Keep it brief, ideally one sentence.
@@ -40,8 +36,6 @@ Co-authored-by: <host credit, added by the host if it credits itself>
 - **Reviewed-by**: one comma-separated line with the **human approver first**,
   then zero or more agent reviewer model IDs. Always present, so review is always
   recorded.
-- **Co-authored-by**: the host's own credit. The script never writes it; `verify`
-  accepts only these lines beyond the prepared message.
 
 ## Roles & model IDs
 
@@ -55,36 +49,30 @@ Co-authored-by: <host credit, added by the host if it credits itself>
 
 ## Workflow
 
-1. **Prepare.** After the human has staged exactly what they want committed and
-   approved it:
-   ```bash
-   $SKILL_DIR/commit.py \
-     --description "Add CAN bus timeout guard to the inverter driver" \
-     --author-model "<model-that-wrote-the-code>" \
-     --reviewer-model "<agent-reviewer-model>" \
-     --confirm-reviewed
-   ```
-   It writes the message into the git directory and prints a command such as
-   `git commit -F <repo>/.git/AGENTS_COMMIT_MSG`.
-2. **Commit.** Run that command yourself, as a plain `git commit` in the
-   repository (not `git -C`). If your instructions give a `Co-authored-by`
-   trailer, add it with `--trailer`; change nothing else.
-3. **Verify.** Run `$SKILL_DIR/commit.py verify`. It refuses, exit 1, unless
-   HEAD is one new commit on the prepared parent with the prepared tree and
-   message plus `Co-authored-by` lines only. It warns, without failing, when no
-   host credit was added. On refusal the commit is local: stop, do not push, and
-   report to the human.
+After the human has staged exactly what they want committed and approved it,
+run from the repository:
+
+```bash
+$SKILL_DIR/commit.py \
+  --description "Add CAN bus timeout guard to the inverter driver" \
+  --author-model "<model-that-wrote-the-code>" \
+  --reviewer-model "<agent-reviewer-model>" \
+  --confirm-reviewed
+```
+
+It commits the staged changes with exactly this message and prints the new
+commit. On refusal, exit 1, nothing is committed: report it to the human.
 
 ## Constraints
 
-- **Human-review gate, never bypassed.** The script refuses to prepare without
+- **Human-review gate, never bypassed.** The script refuses to commit without
   `--confirm-reviewed`. Set that flag **only after** a human has explicitly
   confirmed they reviewed the staged changes. When asked to commit, first ask
   the human whether they have reviewed the changes; if the human is unavailable,
   **stop and wait**; do not commit.
 - **Never pushes.** Whether and where to push is the calling workflow's decision.
 - **Never stages anything.** The human stages exactly what they want committed
-  (`git add`). If nothing is staged, nothing is prepared.
+  (`git add`). If nothing is staged, nothing is committed.
 
 ## Script
 
