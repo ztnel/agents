@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## [0.6.0] - 2026-12-06
+## [0.6.0] - 2026-12-08
 
 ### Changed
 - One package layout for GitHub Copilot CLI and Grok Build: `plugin.json` drops `$schema` and `extensions`, `mcp.json` becomes `.mcp.json` with `${CLAUDE_PLUGIN_ROOT}`, and custom agents move to root `agents/`. Deviations from Agent Plugins 1.0.0 are recorded in `docs/ARCH.md`.
