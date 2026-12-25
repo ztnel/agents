@@ -15,11 +15,12 @@ routes of a running ``presentation.py open`` server.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import sys
+import uuid
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlencode
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "_lib"))
 
@@ -69,10 +70,15 @@ class Presentation:
         return Review(frontend=self.frontend, closed=raw["closed"], pending=pending, context=raw)
 
     async def presence(self, author: str) -> None:
-        """Show the agent as waiting in the viewer; native long-poll in short slices."""
-        query = urlencode({"timeout": 1, "model": author})
-        while True:
-            await self.call(f"/agent/wait?{query}", timeout=6)
+        """A renewable lease exists only while the feedback tool call is active."""
+        body = {"model": author, "request": uuid.uuid4().hex}
+        try:
+            while True:
+                await self.call("/agent/presence", {**body, "active": True})
+                await asyncio.sleep(1)
+        finally:
+            with contextlib.suppress(Exception):
+                await self.call("/agent/presence", {**body, "active": False}, timeout=2)
 
     async def reply(self, target: Message, content: str, author: str) -> dict:
         return await self.call(
@@ -89,11 +95,11 @@ def build(reviews: Reviews):
 
     @server.tool()
     async def connect_review(doc: str) -> dict[str, Any]:
-        """Connect the running presentation for a Markdown document (presentation.py open first)."""
+        """Connect the running presentation for a Markdown document (presentation.py open --model first)."""
         path = resolve(doc)
         connector = Presentation(path)
         if not connector.state.is_file():
-            raise ValueError("no presentation session; run presentation.py open <doc.md> first")
+            raise ValueError("no presentation session; run presentation.py open <doc.md> --model <model-id> first")
         return await reviews.attach(connector)
 
     return server

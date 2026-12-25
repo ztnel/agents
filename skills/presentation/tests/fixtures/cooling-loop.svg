@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 470">
+  <defs>
+    <linearGradient id="warmflow" gradientUnits="userSpaceOnUse" x1="330" x2="570">
+      <stop offset="0" stop-color="#f0883e"/><stop offset="1" stop-color="#f85149"/>
+    </linearGradient>
+    <path id="looptrack" d="M215 320 L215 210 L330 160 L570 160 L685 210 L685 320 L570 359 L330 359 L215 320"/>
+  </defs>
+  <path d="M215 320 V210 M570 359 H330 M685 210 V320" fill="none" stroke="#39c5cf" stroke-width="7"/>
+  <path d="M330 160 H570" fill="none" stroke="url(#warmflow)" stroke-width="7"/>
+  <text x="450" y="138" text-anchor="middle" style="fill:#f0883e">warmer coolant</text>
+  <g data-label="Cold plate">
+    <rect x="100" y="110" width="230" height="100" class="box warn"/>
+    <text x="215" y="144" text-anchor="middle">COMPONENT + PLATE</text>
+  </g>
+  <g data-label="Radiator">
+    <rect x="570" y="110" width="230" height="100" class="box accent"/>
+    <path d="M590 126 V192 M606 126 V192 M622 126 V192 M638 126 V192 M654 126 V192" stroke="#39c5cf" stroke-width="2"/>
+    <circle cx="746" cy="158" r="32" fill="#0d1117" stroke="#39c5cf"/>
+    <g>
+      <animateTransform attributeName="transform" type="rotate" from="0 746 158" to="360 746 158" dur="2s" repeatCount="indefinite"/>
+      <path d="M746 158 C716 119 764 120 750 150 C798 138 783 182 755 163 C755 208 715 181 740 161Z" style="fill:#39c5cf"/>
+    </g>
+    <text x="636" y="231" text-anchor="middle">RADIATOR</text>
+  </g>
+  <g data-label="Reservoir">
+    <rect x="570" y="320" width="230" height="78" class="box"/>
+    <rect x="583" y="355" width="204" height="29" fill="#39c5cf" opacity=".16"/>
+    <text x="685" y="345" text-anchor="middle">RESERVOIR</text>
+  </g>
+  <g data-label="Pump">
+    <rect x="100" y="320" width="230" height="78" class="box alt"/>
+    <text x="215" y="347" text-anchor="middle">PUMP</text>
+    <circle cx="215" cy="268" r="12" fill="#0d1117" stroke="#39c5cf"/>
+  </g>
+  <ellipse cx="450" cy="430" rx="30" ry="12" fill="#a371f7"/>
+  <circle r="5" style="fill:#e6edf3">
+    <animateMotion dur="7s" repeatCount="indefinite"><mpath href="#looptrack"/></animateMotion>
+  </circle>
+  <circle r="5" style="fill:#e6edf3">
+    <animateMotion dur="7s" begin="-3.5s" repeatCount="indefinite"><mpath href="#looptrack"/></animateMotion>
+  </circle>
+</svg>

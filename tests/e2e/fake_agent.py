@@ -51,8 +51,8 @@ async def call(session: ClientSession, tool: str, **arguments) -> dict:
     return result.structuredContent or json.loads(result.content[0].text)
 
 
-async def review(session: ClientSession, review_id: str, verdict: str) -> dict | None:
-    """Answer every message with ``verdict`` until closure; return the closure."""
+async def review(session: ClientSession, review_id: str, verdict: str | None) -> dict | None:
+    """Reply to every message until closure; return the closure."""
     while True:
         feedback = await call(session, "wait_for_feedback", review_id=review_id, author=MODEL, timeout_seconds=30)
         batch = feedback.get("batch")
@@ -66,9 +66,11 @@ async def review(session: ClientSession, review_id: str, verdict: str) -> dict |
                 message = event["message"]
                 print(f"message: {message['content']!r}", flush=True)
                 extra = {"task": message["content"][:120]} if verdict == "accepted" else {}
+                if verdict:
+                    extra["verdict"] = verdict
                 await call(session, "reply", review_id=review_id, message_id=message["id"],
-                           message_version=message["version"], verdict=verdict, author=MODEL,
-                           content=f"Scripted {verdict}.", **extra)
+                           message_version=message["version"], author=MODEL,
+                           content=f"Scripted {verdict or 'response'}.", **extra)
             elif event["kind"] == "closure":
                 closure = event.get("closure") or {}
         await call(session, "acknowledge_feedback", review_id=review_id, batch_id=batch["id"])
@@ -84,10 +86,10 @@ async def main(args: argparse.Namespace) -> None:
 
     brief = work / "brief.md"
     brief.write_text(f"# Design brief\n\n{scenario['prompt']}\n\nBuild path: Direct.\n")
-    run(sys.executable, SKILLS / "presentation/lib/presentation.py", "open", brief, cwd=repo)
+    run(sys.executable, SKILLS / "presentation/lib/presentation.py", "open", brief, "--model", MODEL, cwd=repo)
     async with server("presentation") as session:
         connected = await call(session, "connect_review", doc=str(brief))
-        await review(session, connected["review_id"], "answered")
+        await review(session, connected["review_id"], None)
 
     closure: dict | None = None
     for round_dir in scenario["fake"]["rounds"]:

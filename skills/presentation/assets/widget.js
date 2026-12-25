@@ -6,8 +6,12 @@
   const NS = "http://www.w3.org/2000/svg";
   let custom = {};
   let plots = 0;
+  let expanded = false;
+  const drawn = new Map(); // host -> { options, svg, parts }, to redraw plots when the layout changes
 
-  const size = () => post({ type: "height", height: Math.ceil(document.documentElement.getBoundingClientRect().height) });
+  const size = () => post({ type: "height", expanded, height: Math.ceil(document.documentElement.getBoundingClientRect().height) });
+  const controls = () => [...document.querySelectorAll("button, input, select, textarea, a[href], [tabindex]")]
+    .filter((node) => !node.disabled && node.tabIndex >= 0 && node.getClientRects().length);
 
   // Named controls (name or id) plus dm.state() values travel with the human's comments.
   function report() {
@@ -20,6 +24,14 @@
     post({ type: "state", state: { ...state, ...custom } });
   }
 
+  // A scene that fails to parse never reaches its own validation, so say why instead of staying blank.
+  addEventListener("error", (event) => {
+    if (document.body?.children.length > 1) return;
+    const panel = document.createElement("div");
+    panel.className = "scene-errors";
+    panel.textContent = `This figure could not start: ${event.message}`;
+    document.body?.append(panel);
+  });
   addEventListener("DOMContentLoaded", () => {
     new ResizeObserver(size).observe(document.documentElement);
     size();
@@ -28,9 +40,39 @@
   addEventListener("load", size);
   addEventListener("input", report);
   addEventListener("change", report);
+  addEventListener("message", async (event) => {
+    const data = event.data;
+    if (event.source !== parent || !data?.demystify) return;
+    if (data.type === "layout") {
+      expanded = !!data.expanded;
+      document.body.classList.toggle("fullscreen", expanded);
+      redrawPlots();
+      requestAnimationFrame(size);
+      return;
+    }
+    if (data.type === "focus") {
+      const items = controls();
+      (data.last ? items.at(-1) : items[0])?.focus();
+      return;
+    }
+    if (data.type !== "snapshot") return;
+    try {
+      const snapshot = await window.presentationSnapshot(document.body);
+      post({ type: "snapshot", request: data.request, snapshot });
+    } catch (error) {
+      post({ type: "snapshot-error", request: data.request, error: error.message });
+    }
+  });
   // Esc hands the keyboard back to the page's Vim keys.
   addEventListener("keydown", (event) => {
     if (event.key === "Escape") { event.preventDefault(); post({ type: "escape" }); }
+    if (expanded && event.key === "Tab") {
+      const items = controls();
+      if (!items.length || document.activeElement === (event.shiftKey ? items[0] : items.at(-1))) {
+        event.preventDefault();
+        post({ type: "focus-boundary" });
+      }
+    }
   });
 
   function el(name, attrs = {}, text) {
@@ -39,6 +81,14 @@
     if (text !== undefined) node.textContent = text;
     return node;
   }
+
+  function redrawPlots() {
+    for (const [host, { options, svg, parts }] of drawn) {
+      if (svg.parentNode !== host) drawn.delete(host);
+      else if (svg.childElementCount === parts) window.dm.plot(host, options); // keep plots the author annotated
+    }
+  }
+  addEventListener("resize", () => { if (expanded) redrawPlots(); });
 
   function ticks(lo, hi, count = 5) {
     const raw = (hi - lo) / count;
@@ -60,7 +110,13 @@
     //            samples? = 400, width? = 640, height? = 260, marks?: [{ x, label?, color? }] }
     plot(into, options) {
       const host = typeof into === "string" ? document.querySelector(into) : into;
-      const { x: [x0, x1], series, samples = 400, width = 640, height = 260 } = options;
+      const { x: [x0, x1], series, samples = 400 } = options;
+      let { width = 640, height = 260 } = options;
+      // Fullscreen plots fill their host at natural text size instead of scaling a fixed-ratio picture.
+      if (expanded && host.parentElement?.matches("body > .stage") && host.clientWidth > 200 && host.clientHeight > 120) {
+        width = host.clientWidth;
+        height = host.clientHeight;
+      }
       const labelled = series.some((s) => s.label);
       const pad = { l: 48, r: 16, t: options.ylabel || labelled ? 30 : 14, b: options.xlabel ? 40 : 26 };
       const xs = Array.from({ length: samples + 1 }, (_, k) => x0 + ((x1 - x0) * k) / samples);
@@ -117,6 +173,7 @@
       }
       if (options.xlabel) svg.append(el("text", { x: (pad.l + width - pad.r) / 2, y: height - 6, "text-anchor": "middle", class: "muted" }, options.xlabel));
       if (options.ylabel) svg.append(el("text", { x: 4, y: 16, class: "muted" }, options.ylabel));
+      drawn.set(host, { options, svg, parts: svg.childElementCount });
       return svg;
     },
   };

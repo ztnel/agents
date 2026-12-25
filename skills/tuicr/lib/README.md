@@ -145,8 +145,9 @@ active session) to the common tools from
 `read_review`, `receive_feedback`, `acknowledge_feedback`, `reply`,
 `wait_for_feedback`. Pending comments exclude agent `reply`, `description`,
 and `review-note` types, registered questions, and comments with a later reply
-at the same anchor. `reply` posts a `--type reply` at the original's anchor,
-prefixed with its verdict; an `accepted` task is labelled **Queued** and queued under `(repo, slug)` in
+at the same anchor. `reply` posts a `--type reply` at the original's anchor.
+A change-request verdict is prefixed when present; an `accepted` task is
+labelled **Queued** and queued under `(repo, slug)` in
 the inbox database (`skillkit.workqueue`). While the review is open, `wait` and
 `reply` refuse once HEAD, `git status` or a dirty file's content changes;
 `connect_review` re-baselines. Closure is the close report: `closure =

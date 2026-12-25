@@ -70,9 +70,9 @@ inbox, and the common tools `read_review`, `receive_feedback`,
 `connect_review` tool and a `Connector`. One outstanding batch per review
 replays until acknowledged; reads and replies never acknowledge; a message
 the agent answered settles without a `withdrawn` event; closure never
-implies approval. Every `reply` carries a verdict (`accepted` with a task,
-`declined`, `answered`). A connector that defines `queue_scope`, `policy` and
-`fingerprint()` batches work until closure: accepted tasks go to `workqueue`,
+implies approval. Change-request replies use verdict `accepted` (with a task)
+or `declined`; questions and remarks omit the verdict. A connector that defines
+`queue_scope`, `policy` and `fingerprint()` batches work until closure: accepted tasks go to `workqueue`,
 and `wait`/`reply` refuse once the work tree changes while the review is open.
 
 `feedback_conformance.py` is a test mixin every connector must pass against its

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the discovery smoke test for every host whose CLI is installed."""
+"""Run enabled discovery smoke tests whose CLIs are installed."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-HOSTS = {"copilot": [], "grok": [Path.home() / ".grok" / "bin" / "grok"]}
+HOSTS = {"copilot": []}
 
 
 def main() -> int:

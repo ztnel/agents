@@ -197,7 +197,7 @@ class ReviewsTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(final.closed)
         self.assertTrue((await reviews.read(review_id)).closed)
         with self.assertRaisesRegex(ValueError, "closed"):
-            await reviews.reply(review_id, "human", "v", "answered", "Answer", "agent")
+            await reviews.reply(review_id, "human", "v", "Answer", "agent")
         self.assertEqual(connector.reads, reads)
         connector.current = review("reopened")
         self.assertFalse((await reviews.attach(connector))["closed"])
@@ -216,15 +216,18 @@ class ReviewsTest(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(reviews.close)
         review_id = (await reviews.attach(connector))["review_id"]
         target = connector.current.pending[0]
-        await reviews.reply(review_id, "human", target.version, "answered", "Answer", "agent")
+        await reviews.reply(review_id, "human", target.version, "Answer", "agent")
         self.assertEqual(connector.replied[0].anchor, {"start": 1})
+        self.assertEqual(connector.replied[1], "Answer")
         with self.assertRaisesRegex(ValueError, "changed"):
-            await reviews.reply(review_id, "human", "old", "answered", "Answer", "agent")
+            await reviews.reply(review_id, "human", "old", "Answer", "agent")
         with self.assertRaisesRegex(ValueError, "not pending"):
-            await reviews.reply(review_id, "other", target.version, "answered", "Answer", "agent")
+            await reviews.reply(review_id, "other", target.version, "Answer", "agent")
+        with self.assertRaisesRegex(ValueError, "verdict"):
+            await reviews.reply(review_id, "human", target.version, "Answer", "agent", "answered")
         connector.current = review(closed=True)
         with self.assertRaisesRegex(ValueError, "closed"):
-            await reviews.reply(review_id, "human", target.version, "answered", "Answer", "agent")
+            await reviews.reply(review_id, "human", target.version, "Answer", "agent")
 
     async def test_verdicts_queue_accepted_work_and_edits_wait_for_closure(self):
         with tempfile.TemporaryDirectory() as root:
@@ -236,19 +239,19 @@ class ReviewsTest(unittest.IsolatedAsyncioTestCase):
             review_id = opened["review_id"]
             self.assertIn("Work waits for closure.", opened["next"])
             target = connector.current.pending[0]
-            for verdict, task in (("accepted", None), ("answered", "work"), ("maybe", None)):
+            for verdict, task in (("accepted", None), ("answered", None), ("maybe", None)):
                 with self.assertRaisesRegex(ValueError, "verdict|task"):
                     await reviews.reply(
-                        review_id, "human", target.version, verdict, "Why", "agent", task)
+                        review_id, "human", target.version, "Why", "agent", verdict, task)
             connector.tree = "edited"
             with self.assertRaisesRegex(ValueError, "changed while the review is open"):
                 await reviews.reply(
-                    review_id, "human", target.version, "accepted", "Why", "agent", "Fix it")
+                    review_id, "human", target.version, "Why", "agent", "accepted", "Fix it")
             with self.assertRaisesRegex(ValueError, "changed while the review is open"):
                 await reviews.wait(review_id, 1, "agent")
             await reviews.attach(connector)
             await reviews.reply(
-                review_id, "human", target.version, "accepted", "Why", "agent", "Fix it")
+                review_id, "human", target.version, "Why", "agent", "accepted", "Fix it")
             self.assertTrue(connector.replied[1].startswith("**Queued** — Fix it\n\n"))
             self.assertEqual(
                 workqueue.pending(path, connector.queue_scope),

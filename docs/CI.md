@@ -24,22 +24,20 @@ uv run --frozen --project skills/_lib python tests/run_ci.py
 
 ## Package smoke
 
-After regression succeeds, `smoke` runs one job per host. Each installs `uv` and
-the host's pinned CLI, then runs `tests/smoke/<host>.py`, which installs the checkout
-as a plugin into an isolated home and checks discovery with no model calls:
+After regression succeeds, `smoke` installs `uv` and the pinned Copilot CLI, then runs
+[`copilot.py`](../tests/smoke/copilot.py). It installs the checkout as a plugin into an
+isolated home and checks the plugin version, skills and MCP servers with no model calls.
+Copilot cannot list custom agents without a model call.
 
-- [`copilot.py`](../tests/smoke/copilot.py): plugin version, skills and MCP servers.
-  Copilot cannot list custom agents without a model call.
-- [`grok.py`](../tests/smoke/grok.py): `plugin validate`, then skills, agents and
-  MCP servers from `inspect`, and server health from `mcp doctor`. Every server
-  must be healthy; the `github` server authenticates with `GH_TOKEN`.
+[`grok.py`](../tests/smoke/grok.py) is a manual check, not part of CI or `run.py`: `plugin validate`, then skills, agents and
+MCP servers from `inspect`, and server health from `mcp doctor`. Every server
+must be healthy; the `github` server authenticates with `GH_TOKEN`.
 
-Run every installed host locally:
+Run the smoke test locally:
 
 ```console
-GH_TOKEN=$(gh auth token) python3 tests/smoke/run.py
+python3 tests/smoke/run.py
 ```
 
-The CLI versions are pinned in the workflow. Change one deliberately and rerun its
-smoke test before accepting a new baseline. Live model runs belong to the nightly
-[`e2e-live`](../.github/workflows/e2e-live.yml) workflow.
+The CLI version is pinned in the workflow. Change it deliberately and rerun its
+smoke test before accepting a new baseline. CI makes no live model calls.

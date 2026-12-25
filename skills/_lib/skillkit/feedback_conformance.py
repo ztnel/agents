@@ -100,7 +100,7 @@ class Conformance:
                 target = replay["batch"]["events"][0]["message"]
                 await self.call(
                     client, "reply", review_id=review_id, message_id=target["id"],
-                    message_version=target["version"], verdict="answered", content="Answer",
+                    message_version=target["version"], content="Answer",
                     author="test-agent",
                 )
                 current = await self.call(client, "read_review", review_id=review_id)

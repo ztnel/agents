@@ -40,6 +40,19 @@ jobs:
       - name: Run regression harness
         run: uv run --frozen --project skills/_lib python tests/run_ci.py
 
+      - name: Set up Node 22 for presentation client tests
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install Chromium and WebKit for presentation snapshot tests
+        run: uv run --with playwright==1.66.1 python -m playwright install --with-deps chromium webkit
+
+      - name: Test presentation client and real-browser exports
+        run: |
+          node --test skills/presentation/tests/test_app.mjs skills/presentation/tests/test_schematic.mjs
+          uv run --script skills/presentation/tests/test_browser.py
+
   smoke:
     # Discovery only: each host loads the plugin's skills, agents and MCP servers, with no model calls.
     runs-on: ubuntu-latest
@@ -47,7 +60,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        host: [copilot, grok]
+        host: [copilot]
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -66,17 +79,10 @@ jobs:
         with:
           node-version: "22"
 
-      # Pin each CLI to its validated baseline; bump intentionally with re-validation.
-      # Grok takes its public version, shown in `grok --version` as "public X.Y.Z".
+      # Pin the CLI to its validated baseline; bump intentionally with re-validation.
       - name: Install Copilot CLI
         if: matrix.host == 'copilot'
         run: npm install -g @github/copilot@1.0.118
-
-      - name: Install Grok CLI
-        if: matrix.host == 'grok'
-        run: |
-          curl -fsSL https://x.ai/cli/install.sh | bash -s 1.0.97
-          echo "$HOME/.grok/bin" >> "$GITHUB_PATH"
 
       - name: Run discovery smoke
         env:

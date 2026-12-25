@@ -40,7 +40,7 @@ POLL_SECONDS = 1.0
 #: Longest single wait; MCP clients abort requests at 180 s, so stay well below.
 WAIT_LIMIT = 150
 
-Verdict = Literal["accepted", "declined", "answered"]
+Verdict = Literal["accepted", "declined"]
 
 class Message(BaseModel):
     id: str
@@ -96,9 +96,10 @@ class Connector(Protocol):
 
 #: Told to the agent on connect: the human's surface is only heard through this loop.
 NEXT_STEP = (
-    "Loop on wait_for_feedback until closure: reply to every message with a "
-    "verdict (accepted, declined or answered), then acknowledge_feedback. Do "
-    "not collect review decisions elsewhere while messages are pending."
+    "Loop on wait_for_feedback until closure: reply to every message, then "
+    "acknowledge_feedback. For change requests use verdict accepted (with a "
+    "one-line task) or declined; answer questions and remarks without a verdict. "
+    "Do not collect review decisions elsewhere while messages are pending."
 )
 
 
@@ -393,16 +394,17 @@ class Reviews:
                 await asyncio.gather(shown, return_exceptions=True)
 
     async def reply(
-        self, review_id: str, message_id: str, message_version: str, verdict: Verdict,
-        content: str, author: str, task: str | None = None,
+        self, review_id: str, message_id: str, message_version: str,
+        content: str, author: str, verdict: Verdict | None = None,
+        task: str | None = None,
     ) -> dict:
         if not content.strip() or len(content) > 1500 or not author.strip():
             raise ValueError("reply requires 1-1500 characters and an explicit author")
-        if verdict not in ("accepted", "declined", "answered"):
-            raise ValueError("verdict must be accepted, declined or answered")
+        if verdict not in (None, "accepted", "declined"):
+            raise ValueError("verdict must be accepted, declined or omitted")
         task = (task or "").strip()
         if (verdict == "accepted") != bool(task) or len(task) > 300:
-            raise ValueError("accepted needs a task of 1-300 characters; other verdicts take none")
+            raise ValueError("accepted needs a task of 1-300 characters; other replies take none")
         connector = self.require(review_id)
         if review_id in self.finished:
             raise ValueError("review is closed")
@@ -416,11 +418,11 @@ class Reviews:
         if target.version != message_version:
             raise ValueError("message changed; reread before replying")
         key = getattr(connector, "queue_scope", None)
-        label = "Queued" if key and task else verdict.capitalize()
-        head = f"**{label}**" + (f" — {task}" if task else "")
+        label = "Queued" if key and task else verdict.capitalize() if verdict else ""
+        head = (f"**{label}**" + (f" — {task}" if task else "") + "\n\n") if label else ""
         self.inbox.answer(review_id, target.id)
         try:
-            delivered = await connector.reply(target, f"{head}\n\n{content}", author)
+            delivered = await connector.reply(target, f"{head}{content}", author)
         except BaseException:
             self.inbox.answer(review_id, target.id, answered=False)
             raise
@@ -460,19 +462,20 @@ def create_server(name: str, instructions: str, reviews: Reviews) -> FastMCP:
 
     @server.tool()
     async def reply(
-        review_id: str, message_id: str, message_version: str, verdict: Verdict,
-        content: str, author: str, task: str | None = None,
+        review_id: str, message_id: str, message_version: str,
+        content: str, author: str, verdict: Verdict | None = None,
+        task: str | None = None,
     ) -> dict[str, Any]:
-        """Reply at the original native anchor with a verdict.
+        """Reply at the original native anchor.
 
         accepted: you will make the change; give a one-line task. Where the
         connect result says work waits for closure, the task is queued and
         returned with the closure event. declined: a requested change you
-        will not make; say why. answered: a question or remark that requests
-        no change.
+        will not make; say why. Omit verdict for questions or remarks that
+        request no change.
         """
         return await reviews.reply(
-            review_id, message_id, message_version, verdict, content, author, task)
+            review_id, message_id, message_version, content, author, verdict, task)
 
     @server.tool()
     async def wait_for_feedback(

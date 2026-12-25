@@ -32,7 +32,9 @@ The brief contains:
   build, tests and lints that must pass. Passing commands alone is not success.
 - **Open decisions:** only uncertainties requiring human judgment.
 
-Label proposed requirements, assumptions and verified facts distinctly.
+Keep proposed requirements distinct. Use presentation's claim badges selectively
+for evidence or uncertainty, with citations for verified facts; page descriptions,
+requirements and instructions do not need classification.
 Prefer diagrams: use one wherever structure, flow, state or a tradeoff can be
 shown; keep prose for what a diagram cannot carry. Once the brief is open, stay
 in the `presentation-feedback` `wait_for_feedback` loop: answer every comment
@@ -163,8 +165,9 @@ for understanding.
 ### Batch on close
 
 The human batches feedback by choosing when to close the review. While it is
-open, answer every comment through the feedback server's `reply` with a
-verdict, queue each `accepted` task and mirror it in your todo list, and edit
+open, reply to every comment through the feedback server; change requests use
+verdict `accepted` (with a task) or `declined`, while questions and remarks omit
+the verdict. Queue each `accepted` task and mirror it in your todo list, and edit
 nothing; the server refuses once the tree changes. A `changes_queued` closure
 returns the queue. Apply it, record provenance, rerun the validation gate, and
 open a new round. For each queued change, decide whether it warrants another

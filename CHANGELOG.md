@@ -2,7 +2,32 @@
 
 All notable changes to this project will be documented in this file.
 
-## [Unreleased]
+## [0.7.0] - 2026-12-24
+
+### Added
+- Presentation `scene` fences: agents declare parts, links, messages, charts and guided steps as one JavaScript object; the engine owns layout, routing, 30 animated symbols, controls and fullscreen. See `skills/presentation/references/scene.md`.
+- Schematics in scenes: 22 standard circuit symbols on a grid, including transformers with a turns ratio and polarity. Wire currents follow from Kirchhoff's current law; loose ends, shorts and currents that do not balance are named.
+- `presentation.py check` renders every figure offline, sweeps its parameters and returns errors, warnings and screenshots.
+- `open` runs that check, refuses a page whose figures have errors, and returns pending comments, so agents need one call instead of three.
+- `mermaid` fences render on the page, in fullscreen and in the PDF, offline and in the page's theme. Each diagram is one comment target, and `check` reports syntax errors by document line.
+- Claim badges: `[!verified]`, `[!derived]` and `[!assumed]` mark a line, table cell or fence on the page and in the PDF. A `verified` claim without a citation is flagged. `demystifier` and `developer` use them instead of prose tags (#9).
+- `o` opens a diagram in fullscreen and `Esc` closes it. `:split` puts text and figures side by side (experimental); `:inline` returns to the default.
+- Authorship watermark: the page header, every PDF page and the saved Markdown name the models that wrote the document. `open` now requires `--model`; each revision is credited to the last model that identified itself, and existing documents stay unattributed until edited.
+- `yy`, `yap`, `yiw` and visual `y` copy from the document.
+
+### Changed
+- `:w` saves the Markdown source beside the PDF, and the PDF shows each figure exactly as displayed.
+- The page uses a terminal-style monospace layout. The header no longer shows the document's path or breaks when zoomed, and commented lines no longer carry a count.
+- The agent indicator sits at the right edge and follows live tool calls; it turns red without an agent. The disconnect notice is a small message instead of a banner.
+- `demystifier` ends its turn instead of watching for comments; the human wakes it.
+- Feedback replies need a `verdict` only for `accepted` and `declined`, so answers no longer start with "Answered".
+- `Esc` closes the `:toc` sidebar.
+- CI and the default smoke run cover GitHub Copilot CLI only; `tests/smoke/grok.py` remains for manual runs.
+
+### Removed
+- The nightly `e2e-live` workflow and the live-model mode of `tests/e2e/run_e2e.py`, including its `--agent` and `--model` options. The scripted run still covers every PR.
+
+## [0.6.1] - 2026-12-09
 
 ### Changed
 - CI tests against tuicr 0.30.0.
