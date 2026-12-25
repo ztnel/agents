@@ -419,6 +419,7 @@ class Session:
 
 class Server(ThreadingHTTPServer):
     daemon_threads = True
+    request_queue_size = 128  # Each figure frame loads its scripts at once; the default of 5 drops some.
 
     def __init__(self, session: Session, token: str, port: int = 0) -> None:
         self.session, self.token = session, token

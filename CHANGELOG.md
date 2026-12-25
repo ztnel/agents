@@ -27,6 +27,9 @@ All notable changes to this project will be documented in this file.
 ### Removed
 - The nightly `e2e-live` workflow and the live-model mode of `tests/e2e/run_e2e.py`, including its `--agent` and `--model` options. The scripted run still covers every PR.
 
+### Fixed
+- Pages with several figures load reliably: the presentation server accepts the burst of script requests instead of dropping some, which left figures blank.
+
 ## [0.6.1] - 2026-12-09
 
 ### Changed

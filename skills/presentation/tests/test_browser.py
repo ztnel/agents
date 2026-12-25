@@ -67,6 +67,10 @@ const ctx = canvas.getContext('2d'); ctx.fillStyle = '#a371f7'; ctx.fillRect(20,
 [^1]: [Supporting source](https://example.com)
 """
 
+# Small text antialiases differently once rasterized: up to 0.94% of pixels on macOS and 1.1% on Linux.
+# A drawing shifted by 3px differs by 1.6% or more.
+RASTER_TOLERANCE = 0.015
+
 
 @unittest.skipUnless(importlib.util.find_spec("playwright"), "run this test with uv run --script")
 class BrowserTest(unittest.TestCase):
@@ -224,7 +228,7 @@ class BrowserTest(unittest.TestCase):
                     frozen = svg.evaluate("(svg) => presentationFreeze(svg)")
                     self.assert_snapshot_matches(frozen, svg)
                     item = svg.evaluate("(svg) => presentationSnapshot(svg)")
-                    self.assert_snapshot_matches(item, svg, tolerance=0.01)
+                    self.assert_snapshot_matches(item, svg, tolerance=RASTER_TOLERANCE)
         self.assertEqual(self.errors, [])
 
     def test_webkit_svg_is_rasterized_before_reaching_chromium(self):
@@ -247,7 +251,7 @@ class BrowserTest(unittest.TestCase):
                     item = svg.evaluate("(svg) => presentationSnapshot(svg)")
                     self.assertIn("data:image/png", item["html"])
                     self.assertNotIn("<svg", item["html"])
-                    self.assert_snapshot_matches(item, svg, tolerance=0.01, edge_tolerance=2)
+                    self.assert_snapshot_matches(item, svg, tolerance=RASTER_TOLERANCE, edge_tolerance=2)
         self.assertEqual(self.errors, [])
 
     def test_writes_real_pdf_and_matching_markdown_through_save_dialog(self):
@@ -467,7 +471,7 @@ class BrowserTest(unittest.TestCase):
                 self.assertEqual(frame.locator("text.noteText").evaluate(fill), "rgb(230, 237, 243)")
                 self.assertEqual(frame.locator("text.sequenceNumber").evaluate(fill), "rgb(13, 17, 23)")
                 item = frame.locator("body").evaluate("(body) => presentationSnapshot(body)")
-                self.assert_snapshot_matches(item, frame.locator("body"), tolerance=0.01)
+                self.assert_snapshot_matches(item, frame.locator("body"), tolerance=RASTER_TOLERANCE)
                 inline = svg.bounding_box()["height"]
                 page.locator("figure.u-widget figcaption").click()
                 page.keyboard.press("o")
