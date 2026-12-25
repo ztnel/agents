@@ -1,17 +1,18 @@
 #!/usr/bin/env python3
 """presentation — open a document and converse with the human on it.
 
-    presentation.py open <doc.md> [--no-browser | --browser] [--restart]
+    presentation.py open <doc.md> --model M [--no-browser | --browser] [--restart]
     presentation.py wait  <doc.md> --model M [--timeout 120]
     presentation.py read  <doc.md>
     presentation.py reply <doc.md> --model M --thread T (--body TEXT | --body-file F)
     presentation.py ask   <doc.md> --model M (--line N [--end N] [--element L | --text T] | --document) --body TEXT
+    presentation.py check <doc.md> [--shots DIR]
     presentation.py close <doc.md>
     presentation.py list
 
-Outputs JSON on stdout. ``open`` reuses a running server for the same document. A browser tab opens
-when the agent first waits, never before, so no comment precedes a listener; ``open`` requests one
-only when it starts a server, and ``--browser`` requests another.
+Outputs JSON on stdout. ``open`` checks every figure, refuses the page while one has an error, and
+returns pending comments. It reuses a running server for the same document; a browser tab opens only
+when it starts a server, and ``--browser`` opens another.
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ import argparse
 import fcntl
 import json
 import os
+import subprocess
 import sys
 import time
 import urllib.error
@@ -34,6 +36,7 @@ from skillkit import paths, proc  # noqa: E402
 from skillkit.cli import run_main  # noqa: E402
 from skillkit.errors import SkillError, UsageError  # noqa: E402
 
+import document  # noqa: E402
 import server  # noqa: E402
 
 # Preserve saved conversations and running sessions from before the skill split.
@@ -73,7 +76,7 @@ def call(meta: dict, route: str, body: dict | None = None, timeout: float = 10) 
         raise SkillError(f"server rejected {route}: {detail}") from None
     except (urllib.error.URLError, OSError) as exc:
         raise SkillError(f"no presentation server for this document ({exc})",
-                         code=4, hint="run: presentation.py open <doc.md>") from None
+                         code=4, hint="run: presentation.py open <doc.md> --model <model-id>") from None
 
 
 def healthy(meta: dict | None) -> bool:
@@ -89,7 +92,8 @@ def healthy(meta: dict | None) -> bool:
 def running(doc: Path) -> dict:
     meta = load(doc)
     if not healthy(meta):
-        raise SkillError(f"no presentation server for {doc}", code=4, hint="run: presentation.py open <doc.md>")
+        raise SkillError(f"no presentation server for {doc}", code=4,
+                         hint="run: presentation.py open <doc.md> --model <model-id>")
     return meta
 
 
@@ -102,6 +106,12 @@ def cmd_open(args) -> dict:
     if not doc.is_file():
         raise UsageError(f"{doc} does not exist")
     directory = session_dir(doc, create=True)
+    try:
+        checked = audit(doc, directory / "check")
+    except SkillError as exc:  # a missing renderer must not keep the human from the page
+        checked = {"ok": None, "skipped": str(exc), "next": exc.hint, "figures": []}
+    if "document" in checked or any(f["errors"] for f in checked["figures"]):
+        return {"opened": False, "check": checked}
     with open(directory / "open.lock", "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         meta = load(doc)
@@ -127,12 +137,17 @@ def cmd_open(args) -> dict:
                     proc.terminate(pid)
                     raise SkillError(f"server failed to start; see {directory / 'server.log'}")
                 time.sleep(0.1)
+    try:
+        authors = call(meta, "/agent/author", {"model": args.model})["authors"]
+    except SkillError as exc:
+        raise SkillError(str(exc), hint="the running server may predate this version; add --restart") from None
     reconnects = previous is not None and previous["port"] == meta["port"]
     tab = bool(args.browser or not (reused or reconnects or args.no_browser))
     if tab:
         (directory / BROWSER).touch()
-    return {"doc": str(doc), "url": url(meta), "reused": reused, "pid": meta["pid"],
-            "browser": "opens when you wait" if tab else None}
+    pending = call(meta, "/agent/read")["pending"]
+    return {"opened": True, "doc": str(doc), "url": url(meta), "reused": reused, "pid": meta["pid"],
+            "authors": authors, "tab": tab, "check": checked, "pending": pending}
 
 
 def cmd_serve(args) -> None:
@@ -214,6 +229,58 @@ def cmd_ask(args) -> dict:
     return call(running(resolve(args.doc)), "/agent/post", body)
 
 
+def cmd_check(args) -> dict:
+    doc = resolve(args.doc)
+    if not doc.is_file():
+        raise UsageError(f"{doc} does not exist")
+    return audit(doc, Path(args.shots).expanduser().resolve() if args.shots else session_dir(doc, create=True) / "check")
+
+
+def audit(doc: Path, shots: Path) -> dict:
+    """Render every figure offline and report what the author should fix."""
+    try:
+        rendered = document.render(doc.read_text(encoding="utf-8"))
+    except ValueError as exc:
+        return {"ok": False, "document": str(exc), "figures": []}
+    shots.mkdir(parents=True, exist_ok=True)
+    css = '<link rel="stylesheet" href="/style.css"><style>html,body{height:auto;overflow:visible}#doc{padding:12px}</style>'
+    figures, pages = [], {}
+    for unit, markup in document.figures(rendered):
+        widget = document.WIDGET_SRC.search(markup)
+        page = f"/figure/{unit.line}"
+        if widget:
+            source = rendered.widgets[widget.group(1)]
+            pages[page] = server.WIDGET_PAGE.replace("{body}", source)
+        else:
+            source = ""
+            pages[page] = f'<!doctype html><html><head><meta charset="utf-8">{css}</head><body><article id="doc">{markup}</article></body></html>'
+        named = unit.text[1:].split("]", 1)[0]
+        figures.append({"line": unit.line, "kind": named if named in ("scene", "mermaid") else unit.kind, "caption": unit.text.split("] ", 1)[-1], "page": page})
+    if not figures:
+        return {"ok": True, "figures": []}
+    payload = {"assets": str(server.ASSETS), "static": server.STATIC, "shots": str(shots), "pages": pages, "figures": figures}
+    script = Path(__file__).with_name("check_page.py")
+    try:
+        result = proc.run_bytes(["uv", "run", "--quiet", "--script", str(script)],
+                                input_bytes=json.dumps(payload).encode(), timeout=180)
+        failure = None if result.ok else result.stderr.decode(errors="replace")[-1500:]
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        failure = str(exc)[-1500:]
+    if failure is not None:
+        raise SkillError(f"cannot render the figures: {failure}",
+                         hint=f"install Chromium once: uv run --script {Path(__file__).with_name('export_pdf.py')} --install")
+    checked = json.loads(result.stdout)
+    ok = not any(f["errors"] or f["warnings"] for f in checked)
+    if ok:
+        return {"ok": True, "next": "View the screenshots. An open page reloads when you save.", "figures": checked}
+    # Ahead of the figures, so an agent that reads only the first lines still sees it.
+    step = "Fix every error, then every warning unless it is deliberate; view the screenshots; run the same command again."
+    if any(f["kind"] == "scene" for f in checked):
+        reference = Path(__file__).resolve().parents[1] / "references" / "scene.md"
+        step += f" Keep the scene and repair it: every field and a working example of each shape are in {reference}; read all of it."
+    return {"ok": False, "next": step, "figures": checked}
+
+
 def cmd_close(args) -> dict:
     return call(running(resolve(args.doc)), "/agent/close", {})
 
@@ -231,7 +298,7 @@ def cmd_list(_args) -> dict:
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="presentation.py", description=__doc__.split("\n")[0])
     sub = p.add_subparsers(dest="command", required=True)
-    for name in ("open", "serve", "wait", "read", "reply", "ask", "close"):
+    for name in ("open", "serve", "wait", "read", "reply", "ask", "check", "close"):
         s = sub.add_parser(name)
         s.add_argument("doc")
         if name == "open":
@@ -240,8 +307,10 @@ def parser() -> argparse.ArgumentParser:
             browser.add_argument("--browser", action="store_true", help="open a tab even if the server is already running")
             s.add_argument("--restart", action="store_true",
                            help="replace a running server on the same port and token, so open tabs reconnect")
-        if name in ("wait", "reply", "ask"):
+        if name in ("open", "wait", "reply", "ask"):
             s.add_argument("--model", required=True, help="your concrete model id, e.g. claude-opus-4.8")
+        if name == "check":
+            s.add_argument("--shots", help="directory for screenshots")
         if name == "wait":
             s.add_argument("--timeout", type=int, default=120)
         if name in ("reply", "ask"):
@@ -264,7 +333,7 @@ def main(argv) -> int:
     result = globals()[f"cmd_{args.command}"](args)
     if result is not None:
         print(json.dumps(result, indent=1))
-    return 0
+    return int(result is not None and result.get("opened") is False)
 
 
 if __name__ == "__main__":

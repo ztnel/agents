@@ -65,9 +65,8 @@ def _check_workflow() -> None:
         "cancel-in-progress: true",
         "regression:",
         "smoke:",
-        "host: [copilot, grok]",
+        "host: [copilot]",
         "run: npm install -g @github/copilot@1.0.118",
-        "curl -fsSL https://x.ai/cli/install.sh | bash -s 1.0.97",
         "run: python tests/smoke/${{ matrix.host }}.py",
     ]
     missing = [token for token in required if token not in text]
@@ -101,7 +100,8 @@ def _check_manifests() -> None:
 
 
 def _check_script_locks() -> None:
-    for script in FEEDBACK_SERVERS:
+    presentation = REPO_ROOT / "skills" / "presentation" / "lib"
+    for script in [*FEEDBACK_SERVERS, presentation / "export_pdf.py", presentation / "check_page.py"]:
         _run(["uv", "lock", "--check", "--script", str(script)])
 
 

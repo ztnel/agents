@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Protocol tier: the full review workflow with a scripted agent and a scripted human."""
+"""The full review workflow with a scripted agent and a scripted human."""
 
 import os
 import shutil
@@ -18,7 +18,7 @@ class FakeAgentEndToEnd(unittest.TestCase):
             if os.environ.get("CI"):
                 self.fail(f"CI must install {MISSING}")
             self.skipTest(f"needs {MISSING}")
-        argv = [sys.executable, str(HERE / "run_e2e.py"), "--agent", "fake"]
+        argv = [sys.executable, str(HERE / "run_e2e.py")]
         if os.environ.get("E2E_ARTIFACTS"):
             argv += ["--artifacts", os.environ["E2E_ARTIFACTS"]]
         result = subprocess.run(argv, capture_output=True, text=True, timeout=600)

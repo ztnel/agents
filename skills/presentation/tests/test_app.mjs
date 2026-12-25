@@ -19,6 +19,7 @@ function client() {
       addEventListener() {}, append() {}, prepend() {}, replaceChildren(...nodes) { this.children = nodes; }, scrollIntoView() {},
       showModal() { this.open = true; }, close() { this.open = false; },
       querySelectorAll: () => [], querySelector: () => null, contains: () => false,
+      setAttribute(name, value) { this[name] = value; },
       setSelectionRange(a, b) { this.selectionStart = a; this.selectionEnd = b; },
       focus() { document.activeElement = this; },
       blur() { document.activeElement = null; },
@@ -74,6 +75,76 @@ test("viw excludes spaces and vip spans every sentence of the paragraph", () => 
     normalKey({key: "p", preventDefault() {}});`);
   assert.equal(run("selectedText(...Object.values(selection()))"), "A first sentence. Another sentence.");
   assert.equal(run(`JSON.stringify(innerWord("  café_name!  ", 1))`), "[2,11]");
+});
+
+test("document yy copies a sentence, yap a paragraph and yiw a Unicode word", async () => {
+  const { run, copied } = client();
+  run(`units = [{classList: {contains: () => false}, dataset: {line: 1}},
+    {classList: {contains: () => false}, dataset: {line: 2}}];
+    const paragraph = {tagName: "P"};
+    units.forEach((u) => {u.parentElement = paragraph;});
+    unitCache.set(0, {text: "First sentence. A second", nodes: []});
+    unitCache.set(1, {text: "sentence with café_name.", nodes: []});
+    cursor = 0; col = 18;
+    normalKey({key: "y", preventDefault() {}});
+    normalKey({key: "y", preventDefault() {}});`);
+  await new Promise(setImmediate);
+  assert.equal(copied.at(-1), "A second sentence with café_name.");
+  run(`cursor = 1; col = 16;
+    for (const key of ["y", "i", "w"]) normalKey({key, preventDefault() {}});`);
+  await new Promise(setImmediate);
+  assert.equal(copied.at(-1), "café_name");
+  run(`for (const key of ["y", "a", "p"]) normalKey({key, preventDefault() {}});`);
+  await new Promise(setImmediate);
+  assert.equal(copied.at(-1), "First sentence. A second sentence with café_name.");
+  assert.equal(run("cursor"), 1);
+  assert.equal(run("col"), 16);
+  assert.equal(run("mode"), "NORMAL");
+});
+
+test("document y copies a visual selection; Escape and denied clipboard writes stay explicit", async () => {
+  const { run, copied } = client();
+  run(`units = [{classList: {contains: () => false}, dataset: {line: 1}, parentElement: {tagName: "P"}}];
+    unitCache.set(0, {text: "First sentence. Second sentence!", nodes: []});
+    cursor = 0; col = 6;
+    for (const key of ["v", "i", "w", "y"]) normalKey({key, preventDefault() {}});`);
+  await new Promise(setImmediate);
+  assert.equal(copied.at(-1), "sentence");
+  assert.equal(run("visual"), null);
+  run(`for (const key of ["y", "a", "Escape", "p"]) normalKey({key, preventDefault() {}});`);
+  await new Promise(setImmediate);
+  assert.equal(copied.length, 1);
+  run(`navigator.clipboard.writeText = async () => {throw new Error("denied");};
+    for (const key of ["y", "y"]) normalKey({key, preventDefault() {}});`);
+  await new Promise(setImmediate);
+  assert.equal(run('$("message").textContent'), "Could not copy: denied");
+  run(`units[0].classList.contains = name => name === "u-widget";
+    for (const key of ["y", "y"]) normalKey({key, preventDefault() {}});`);
+  await new Promise(setImmediate);
+  assert.equal(run('$("message").textContent'), "no text to yank here");
+});
+
+test("the agent indicator drops stale working and unreachable presence", () => {
+  const { run } = client();
+  run(`state.agent = {state: "waiting", models: ["test-agent"]}; renderAgent();`);
+  assert.equal(run('$("agent-dot").className'), "dot waiting");
+  run(`state.agent.state = "working"; renderAgent();`);
+  assert.equal(run('$("agent-dot").className'), "dot offline");
+  run(`state.agent.state = "waiting"; reachable = false; renderAgent();`);
+  assert.equal(run('$("agent-dot").className'), "dot offline");
+  run(`reachable = true; state.closed = true; renderAgent();`);
+  assert.equal(run('$("agent-dot").className'), "dot offline");
+});
+
+test("wq does not close the session after a canceled or failed save", async () => {
+  const { run } = client();
+  run(`let closes = 0; closeSession = () => {closes++;};
+    exportPdf = () => Promise.resolve(false); command("wq");`);
+  await new Promise(setImmediate);
+  assert.equal(run("closes"), 0);
+  run(`exportPdf = () => Promise.resolve(true); command("wq");`);
+  await new Promise(setImmediate);
+  assert.equal(run("closes"), 1);
 });
 
 test("Escape keeps the draft open in Normal mode; motions and i use its caret", () => {

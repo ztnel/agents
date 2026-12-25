@@ -81,7 +81,7 @@ class TuicrConformanceTest(Isolated, Conformance, unittest.IsolatedAsyncioTestCa
         for item in current["pending"]:
             await self.call(
                 client, "reply", review_id=review_id, message_id=item["id"],
-                message_version=item["version"], verdict="answered", content="Ack",
+                message_version=item["version"], content="Ack",
                 author="test-agent",
             )
         await super().drain(client, review_id)

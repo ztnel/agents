@@ -66,11 +66,12 @@ async function poll() {
       reachable = true;
       version = next.version;
       if (!next.unchanged) apply(next);
-      else showError(state?.error || "");
+      else { showError(state?.error || ""); renderAgent(); }
     } catch (exc) {
       reachable = false;
-      showError(token ? "Server unreachable: the session ended. The page stays readable and :w still exports."
+      showError(token ? "Server offline · page remains readable. Reopen the session to save."
         : "Missing session token: open the URL printed by presentation.py open.");
+      renderAgent();
       renderStatus();
       await new Promise((resolve) => setTimeout(resolve, 3000));
     }
@@ -312,11 +313,14 @@ function apply(next) {
   const keepStart = vstart && { line: lineOf(vstart.i), col: vstart.col };
   state = next;
   if (next.html !== html) {
+    closeExpandedDiagram(false);
     if ($("source-inspector").open) $("source-inspector").close();
     jumpBack.length = jumpForward.length = 0;
     html = next.html;
     doc.innerHTML = html;
     highlightCode(doc);
+    pairFigures();
+    mountDiagramControls();
     mountMarks();
     unitCache = new Map();
     units = [...doc.querySelectorAll(".u")];
@@ -332,7 +336,8 @@ function apply(next) {
   }
   document.title = next.title || "presentation";
   $("title").textContent = next.title || "presentation";
-  $("source").textContent = next.doc;
+  $("authors").hidden = !next.authors?.length;
+  $("authors").textContent = next.authors?.length ? `authored by ${next.authors.join(", ")}` : "";
   showError(next.error);
   renderAgent();
   decorate();
@@ -341,13 +346,135 @@ function apply(next) {
   if (restore) doc.scrollTop = restore.top;
 }
 
+// -- split layout (experimental) ----------------------------------------------
+// Group each figure with the prose around it, in source order: the text before it, plus the
+// section's closing text for the last figure. The wrappers always exist, so :split and :inline
+// only toggle a class and never reload a widget.
+function pairFigures() {
+  const isFigure = (node) => node.matches("figure.u");
+  const sections = [[]];
+  for (const node of [...doc.children]) {
+    if (node.matches("h1, h2")) sections.push([]);
+    sections.at(-1).push(node);
+  }
+  for (const section of sections) {
+    let last = section.findLastIndex(isFigure);
+    let group = null;
+    section.forEach((node, i) => {
+      if (last < 0) return;
+      if (!group) {
+        group = el("div", "pair");
+        node.before(group);
+        group.append(el("div", "pair-text"));
+      }
+      if (isFigure(node)) {
+        group.append(node);
+        if (i < last) group = null;
+        else group.append(el("div", "pair-text"));
+      } else group.lastElementChild.append(node);
+    });
+  }
+  figureSizes.disconnect();
+  doc.querySelectorAll(".pair > figure").forEach((figure) => figureSizes.observe(figure));
+}
+
+// A pinned figure taller than the page scrolls to its end before it sticks.
+function pinFigures() {
+  for (const figure of doc.querySelectorAll(".pair > figure")) {
+    figure.style.setProperty("--pin", `${Math.min(16, doc.clientHeight - figure.offsetHeight - 16)}px`);
+  }
+}
+const figureSizes = new ResizeObserver(() => { pinFigures(); redrawMarks(); });
+addEventListener("resize", pinFigures);
+
+function setSplit(on) {
+  sessionStorage.setItem("presentation-split", on ? "1" : "0");
+  document.body.classList.toggle("split", on);
+  pinFigures();
+  units[cursor]?.scrollIntoView({ block: "center" });
+  redrawMarks();
+  say(on && innerWidth < 900 ? "split · window too narrow, showing inline" : on ? "split · :inline returns" : "inline");
+}
+if (sessionStorage.getItem("presentation-split") === "1") document.body.classList.add("split");
+
+let expandedDiagram = null;
+
+function closeExpandedDiagram(focus = true) {
+  if (!expandedDiagram) return;
+  const { figure, placeholder, blocked, focusTarget } = expandedDiagram;
+  expandedDiagram = null;
+  figure.hidePopover();
+  figure.removeAttribute("popover");
+  figure.removeAttribute("role");
+  figure.removeAttribute("aria-label");
+  figure.removeAttribute("aria-modal");
+  figure.classList.remove("expanded-diagram");
+  placeholder.remove();
+  blocked.forEach((node) => { node.inert = false; });
+  figure.querySelector("iframe")?.contentWindow.postMessage({ demystify: true, type: "layout", expanded: false }, "*");
+  if (focus) focusTarget.focus({ preventScroll: true });
+  redrawMarks();
+}
+
+function expandDiagram(figure) {
+  if (expandedDiagram?.figure === figure) { closeExpandedDiagram(); return; }
+  closeExpandedDiagram(false);
+  const placeholder = el("div", "diagram-placeholder");
+  placeholder.style.height = `${figure.offsetHeight}px`;
+  placeholder.style.margin = getComputedStyle(figure).margin;
+  figure.before(placeholder);
+  const blocked = [];
+  for (let node = figure; node !== document.body; node = node.parentElement) {
+    for (const sibling of node.parentElement.children) {
+      if (sibling !== node && !sibling.inert) { sibling.inert = true; blocked.push(sibling); }
+    }
+  }
+  const focusTarget = doc;
+  expandedDiagram = { figure, placeholder, blocked, focusTarget };
+  figure.classList.add("expanded-diagram");
+  figure.setAttribute("popover", "manual");
+  figure.setAttribute("role", "dialog");
+  figure.setAttribute("aria-modal", "true");
+  figure.setAttribute("aria-label", figure.querySelector("figcaption")?.textContent || "Fullscreen diagram");
+  figure.showPopover();
+  figure.querySelector("iframe")?.contentWindow.postMessage({ demystify: true, type: "layout", expanded: true }, "*");
+  doc.focus({ preventScroll: true });
+}
+
+function mountDiagramControls() {
+  for (const svg of doc.querySelectorAll(".u-diagram > svg")) {
+    if (!svg.querySelector("animate, animateMotion, animateTransform, set")) continue;
+    const controls = el("div", "diagram-controls");
+    controls.setAttribute("role", "group");
+    controls.setAttribute("aria-label", "Animation playback");
+    const toggle = el("button", "", "Pause");
+    const restart = el("button", "", "Restart");
+    toggle.type = restart.type = "button";
+    function sync() {
+      const paused = svg.animationsPaused();
+      toggle.textContent = paused ? "Play" : "Pause";
+      toggle.setAttribute("aria-pressed", String(!paused));
+    }
+    toggle.onclick = () => {
+      if (svg.animationsPaused()) svg.unpauseAnimations(); else svg.pauseAnimations();
+      sync();
+    };
+    restart.onclick = () => { svg.setCurrentTime(0); sync(); };
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) svg.pauseAnimations();
+    controls.append(toggle, restart);
+    svg.after(controls);
+    sync();
+  }
+}
+
 function renderAgent() {
-  const agent = state.agent;
-  const models = agent.models.join(", ");
-  $("agent-dot").className = `dot ${agent.state}`;
-  $("agent-text").textContent = agent.state === "waiting" ? `${models} · connected, waiting for you`
-    : agent.state === "working" ? `${models} · working`
-    : models ? `${models} · not connected` : "no agent connected";
+  const agent = reachable && !state?.closed ? state?.agent : null;
+  const connected = agent?.state === "waiting";
+  const models = agent?.models?.join(", ") || "";
+  $("agent-dot").className = `dot ${connected ? "waiting" : "offline"}`;
+  $("agent-dot").setAttribute("aria-label", connected ? "Active agent request" : "No agent connection");
+  $("agent-text").textContent = connected ? `${models} · connected` : "no agent connection";
+  $("agent").title = connected ? `${models}: presentation tool call active` : "No active presentation tool call";
 }
 
 const isPending = (thread) => thread.messages.at(-1)?.role === "human";
@@ -365,9 +492,7 @@ function threadsAt(line) {
 function decorate() {
   for (const unit of units) {
     unit.classList.remove("has-thread", "pending", "focus-thread");
-    delete unit.dataset.count;
   }
-  const counts = new Map();
   const hits = { answered: [], pending: [], focus: [] };
   excerptHits = [];
   for (const thread of (state?.threads || []).filter(placed)) {
@@ -383,10 +508,7 @@ function decorate() {
       if (isPending(thread)) unit.classList.add("pending");
       if (!found && thread.id === activeThread) unit.classList.add("focus-thread");
     }
-    const last = range.at(-1);
-    if (last) counts.set(last, (counts.get(last) || 0) + 1);
   }
-  for (const [unit, n] of counts) unit.dataset.count = n;
   paint("dm-thread", hits.answered);
   paint("dm-thread-pending", hits.pending);
   paint("dm-thread-focus", hits.focus);
@@ -927,34 +1049,103 @@ async function closeSession() {
   }
 }
 
-let exporting = null;       // resolves when the print dialog has closed
+let exporting = null;
+let finishExport = null;
+let saving = false;
 
-// Chrome's print() blocks until the dialog closes; Safari's returns at once and opens
-// the dialog seconds later. Both fire afterprint when it closes, so wait for that.
+function widgetSnapshot(frame) {
+  return new Promise((resolve, reject) => {
+    const request = crypto.randomUUID();
+    const timer = setTimeout(() => finish(new Error("Widget snapshot timed out. Wait for it to load, then save again.")), 5000);
+    function finish(error, snapshot) {
+      clearTimeout(timer);
+      window.removeEventListener("message", receive);
+      if (error) reject(error); else resolve(snapshot);
+    }
+    function receive(event) {
+      const data = event.data;
+      if (event.source !== frame.contentWindow || !data?.demystify || data.request !== request) return;
+      if (data.type === "snapshot") finish(null, data.snapshot);
+      else if (data.type === "snapshot-error") finish(new Error(data.error));
+    }
+    window.addEventListener("message", receive);
+    frame.contentWindow.postMessage({ demystify: true, type: "snapshot", request }, "*");
+  });
+}
+
+async function captureExport() {
+  const source = state.source;
+  const clone = doc.cloneNode(true);
+  clone.querySelector("#marks")?.remove();
+  clone.querySelectorAll(".diagram-controls, .diagram-placeholder").forEach((node) => node.remove());
+  clone.querySelectorAll(".expanded-diagram").forEach((node) => {
+    node.classList.remove("expanded-diagram");
+    for (const attr of ["popover", "role", "aria-label", "aria-modal"]) node.removeAttribute(attr);
+  });
+  clone.querySelectorAll("[inert]").forEach((node) => node.removeAttribute("inert"));
+  clone.querySelectorAll(".cursor, .visual, .element, .has-thread, .pending, .focus-thread")
+    .forEach((node) => node.classList.remove("cursor", "visual", "element", "has-thread", "pending", "focus-thread", "no-char"));
+  const originals = [...doc.querySelectorAll(".u-diagram > svg, .u-widget iframe")];
+  const copies = [...clone.querySelectorAll(".u-diagram > svg, .u-widget iframe")];
+  const pending = originals.map((node) => node.tagName === "IFRAME"
+    ? widgetSnapshot(node) : Promise.resolve(window.presentationSnapshot(node)));
+  const snapshots = await Promise.all(pending);
+  snapshots.forEach((snapshot, index) => {
+    snapshot.id = String(index);
+    const image = el("img", "snapshot-image");
+    image.setAttribute("src", `presentation-snapshot:${index}`);
+    image.setAttribute("alt", originals[index].closest("figure").textContent.trim() || "Current diagram state");
+    copies[index].replaceWith(image);
+  });
+  return { source, html: clone.innerHTML, snapshots };
+}
+
 function exportPdf() {
   if (exporting) return exporting;
-  document.title = state?.title || "presentation";
-  $("busy").hidden = false;
-  say("rendering PDF…");
-  exporting = new Promise((resolve) => {
-    let fallback = 0;
-    const done = () => {
-      clearTimeout(fallback);
-      window.removeEventListener("afterprint", done);
-      $("busy").hidden = true;
-      exporting = null;
-      say("PDF dialog closed");
-      resolve();
-    };
-    window.addEventListener("afterprint", done);
-    // Never leave the page blocked if a browser skips afterprint; Esc also dismisses.
-    fallback = setTimeout(done, 60000);
-    $("busy").dismiss = done;
-    // Two frames: let the overlay paint before print layout blocks the page.
-    requestAnimationFrame(() => requestAnimationFrame(() => window.print()));
-  });
+  if (!reachable || !state) { say("Reopen the presentation server before saving", true); return Promise.resolve(false); }
+  $("save-path").value = localStorage.getItem("presentation-export-path:" + state.doc) || state.export_path;
+  $("save-error").hidden = true;
+  $("save-dialog").showModal();
+  $("save-path").focus();
+  exporting = new Promise((resolve) => { finishExport = resolve; });
   return exporting;
 }
+
+function endExport(saved) {
+  $("save-dialog").close();
+  finishExport?.(saved);
+  exporting = finishExport = null;
+}
+
+$("save-cancel").onclick = () => { if (!saving) endExport(false); };
+$("save-dialog").addEventListener("cancel", (event) => {
+  event.preventDefault();
+  if (!saving) endExport(false);
+});
+$("save-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (saving) return;
+  saving = true;
+  $("save-error").hidden = true;
+  $("busy").hidden = false;
+  try {
+    const body = { ...await captureExport(), path: $("save-path").value };
+    let result = await api("/api/export", body);
+    if (result.exists) {
+      if (!window.confirm(`Replace these files?\n${result.pdf}\n${result.markdown}`)) return;
+      result = await api("/api/export", { ...body, overwrite: true });
+    }
+    localStorage.setItem("presentation-export-path:" + state.doc, result.pdf);
+    say(`Saved ${result.pdf} + ${result.markdown}`);
+    endExport(true);
+  } catch (exc) {
+    $("save-error").textContent = exc.message;
+    $("save-error").hidden = false;
+  } finally {
+    saving = false;
+    $("busy").hidden = true;
+  }
+});
 
 function command(text) {
   const cmd = text.trim();
@@ -962,8 +1153,9 @@ function command(text) {
   if (cmd === "w") exportPdf();
   else if (cmd === "e" || cmd === "e!" || cmd === "edit") reloadPage();
   else if (cmd === "q" || cmd === "q!") closeSession();
-  else if (cmd === "wq" || cmd === "x") exportPdf().then(closeSession);
+  else if (cmd === "wq" || cmd === "x") exportPdf().then((saved) => { if (saved) closeSession(); });
   else if (cmd === "toc") setToc(!tocOpen);
+  else if (cmd === "split" || cmd === "inline") setSplit(cmd === "split");
   else if (cmd === "noh" || cmd === "nohlsearch") { runSearch(""); say(""); }
   else if (cmd === "h" || cmd === "help") $("help").showModal();
   else if (cmd) say(`E492: Not an editor command: ${cmd}`, true);
@@ -1028,6 +1220,34 @@ function innerParagraph(text, at) {
   return [start, text.length];
 }
 
+function documentObject(kind) {
+  if (!units[cursor] || isAtomic(cursor) || (isDiagram(cursor) && whole)) return "";
+  if (kind === "w") {
+    const text = unitIndex(cursor).text;
+    const word = innerWord(text, col);
+    return word ? text.slice(...word) : "";
+  }
+  const [first, last] = blockOf(cursor);
+  const index = textIndex(first, last);
+  const text = index.text.replace(/\s/g, " ");
+  if (kind === "p") return text.trim();
+  const at = index.bases.get(cursor) + col;
+  const sentences = [...new Intl.Segmenter(undefined, { granularity: "sentence" }).segment(text)];
+  return (sentences.find((s) => s.index + s.segment.length > at)?.segment || "").trim();
+}
+
+async function yankDocument(text) {
+  if (!text) { say("no text to yank here", true); return; }
+  endVisual();
+  renderCursor(false);
+  try {
+    await navigator.clipboard.writeText(text);
+    say("yanked");
+  } catch (exc) {
+    say(`Could not copy: ${exc.message}`, true);
+  }
+}
+
 function selectObject(kind) {
   if (!["w", "p"].includes(kind)) return;
   if (isAtomic(cursor) || (isDiagram(cursor) && whole)) {
@@ -1065,7 +1285,14 @@ const DOC_KEYS = {
   "C-o": (n) => historyJump(-1, n), "C-i": (n) => historyJump(1, n),
   K: () => inspectSources(),
   v: () => toggleVisual("char"), V: () => toggleVisual("line"),
+  y: () => {
+    if (visual) {
+      const { a, b } = selection();
+      yankDocument(selectedText(a, b));
+    } else prefix = "y";
+  },
   o: () => {
+    if (isDiagram(cursor) || isWidget(cursor)) { expandDiagram(units[cursor]); return; }
     if (!vstart) return;
     const here = pos();
     cursor = vstart.i;
@@ -1163,6 +1390,11 @@ function prefixed(key) {
   const seq = prefix + key;
   prefix = "";
   const n = takeCount();
+  if (seq === "yi" || seq === "ya") { prefix = seq; renderStatus(); return; }
+  if (seq === "yy" || seq === "yiw" || seq === "yap") {
+    yankDocument(documentObject({ yy: "s", yiw: "w", yap: "p" }[seq]));
+    return;
+  }
   if (seq === "iw" || seq === "ip") { selectObject(key); return; }
   if (seq === "gg") { moveTo(0, 0); return; }
   if (seq === "gd") { jumpSource(null, n); return; }
@@ -1185,6 +1417,7 @@ function normalKey(event) {
     count = ""; prefix = "";
     if (visual) endVisual();
     else if (panelOpen) collapsePanel();
+    else if (tocOpen) setToc(false);
     else if (element >= 0) element = -1;
     say("");
     renderCursor(false);
@@ -1449,6 +1682,9 @@ function editorKey(event) {
 }
 
 document.addEventListener("keydown", (event) => {
+  if ($("save-dialog").open) return;
+  if (event.target.closest?.(".diagram-controls") &&
+      (["Enter", " "].includes(event.key) || (event.key === "Tab" && !expandedDiagram))) return;
   if ($("source-inspector").open) {
     if (event.key === "Escape" || event.key === "q") {
       event.preventDefault();
@@ -1466,6 +1702,26 @@ document.addEventListener("keydown", (event) => {
   }
   if ($("help").open) {
     if (event.key === "Escape" || event.key === "q") { event.preventDefault(); $("help").close(); }
+    return;
+  }
+  if (expandedDiagram) {
+    if (event.key === "Escape" || event.key === "f") {
+      event.preventDefault();
+      closeExpandedDiagram();
+    } else if (event.key === "Tab") {
+      const { figure } = expandedDiagram;
+      const controls = [...figure.querySelectorAll("button, iframe")];
+      const index = controls.indexOf(document.activeElement);
+      const nextIndex = index < 0 ? (event.shiftKey ? controls.length - 1 : 0)
+        : (index + (event.shiftKey ? -1 : 1) + controls.length) % controls.length;
+      event.preventDefault();
+      const next = controls[nextIndex];
+      if (!next) { doc.focus(); return; }
+      next.focus();
+      if (next.tagName === "IFRAME") next.contentWindow.postMessage({
+        demystify: true, type: "focus", last: event.shiftKey,
+      }, "*");
+    }
     return;
   }
   if (event.isComposing) return;
@@ -1510,12 +1766,16 @@ addEventListener("message", (event) => {
   const data = event.data;
   if (!frame || !data?.demystify) return;
   if (data.type === "height") {
+    if (data.expanded || expandedDiagram?.figure === frame.closest(".u")) return;
     frame.style.height = `${Math.min(2400, Math.max(40, Number(data.height) || 0))}px`;
     redrawMarks();
   } else if (data.type === "state" && data.state && typeof data.state === "object") {
     widgetState.set(frame, data.state);
   } else if (data.type === "escape") {
     leaveWidget(frame);
+    if (expandedDiagram?.figure === frame.closest(".u")) closeExpandedDiagram();
+  } else if (data.type === "focus-boundary" && expandedDiagram?.figure === frame.closest(".u")) {
+    expandedDiagram.focusTarget.focus({ preventScroll: true });
   }
 });
 

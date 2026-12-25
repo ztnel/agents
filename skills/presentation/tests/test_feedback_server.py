@@ -30,7 +30,7 @@ class PresentationConformanceTest(Conformance, unittest.IsolatedAsyncioTestCase)
         self.doc = self.root / "brief.md"
         self.doc.write_text("# Review\n\nExplain this.\n")
         opened = json.loads(subprocess.run(
-            [sys.executable, str(LIB / "presentation.py"), "open", str(self.doc), "--no-browser"],
+            [sys.executable, str(LIB / "presentation.py"), "open", str(self.doc), "--model", "test-model", "--no-browser"],
             capture_output=True, text=True, timeout=20, check=True,
         ).stdout)
         self.addCleanup(presentation.proc.terminate, opened["pid"])

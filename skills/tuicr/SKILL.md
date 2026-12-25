@@ -186,22 +186,21 @@ section is the behaviour**, identical for every agent.
      one. No action: acknowledge and keep waiting.
    - `closure` — follow the [Close contract](#close-contract). A `superseded`
      closure belongs to an earlier round that has reopened: ignore it.
-3. **Reply with a verdict — before any work.** Every pending comment gets a
-   threaded reply via `reply(review_id, message_id, message_version, verdict,
-   content, author, task)`, posted at the original's **exact** anchor; that
-   reply is what closes it. A `version` mismatch means the comment changed:
-   reread before replying. `comment_type` is only a hint — it is user
-   configuration (one human's `note` is another's `question`), so read the
-   intent and pick one verdict:
+3. **Reply before any work.** Every pending comment gets a threaded reply via
+   `reply(review_id, message_id, message_version, content, author, verdict?,
+   task?)`, posted at the original's **exact** anchor; that reply is what
+   closes it. A `version` mismatch means the comment changed: reread before
+   replying. `comment_type` is only a hint — it is user configuration (one
+   human's `note` is another's `question`), so read the intent:
    - `accepted` — you will make the change. `task` is a one-line brief of the
      work; `content` says why. The task is **queued**, not started.
    - `declined` — you will not make it; `content` says why. Any requested
-     change you keep as is is declined, never answered.
-   - `answered` — a question or remark that requests no change; `content`
-     answers it plainly. No work.
+     change you keep as is is declined, not silently left undecided.
+   - Questions and remarks that request no change are answered in `content`
+     without a verdict.
 
    A comment that is both a question and an ask ("why 5.0? make it
-   configurable") is `accepted`: answer the question in `content`. If
+   configurable") uses `accepted`: answer the question in `content`. If
    answering exposes a real defect, accept it and queue the fix.
 4. **Queue, don't work.** Mirror every accepted task in your todo list. Edit
    nothing while the review is open: the human batches feedback by deciding

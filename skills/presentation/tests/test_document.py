@@ -125,7 +125,7 @@ class RenderTest(unittest.TestCase):
         )
         self.assertEqual(rendered.html.count('href="#source-1"'), 5)
         self.assertIn('<figcaption class="diagram-sources">', rendered.html)
-        self.assertIn('title="Caption"', rendered.html)
+        self.assertIn('aria-label="Caption"', rendered.html)
         self.assertNotIn("[^1]", rendered.html)
         self.assertEqual(next(u.text for u in rendered.units if u.kind == "row"), "A | B")
         self.assertEqual([u.text for u in rendered.units if u.kind == "row"][-1], "Value | 2")
@@ -149,6 +149,45 @@ class RenderTest(unittest.TestCase):
             document.render("[^1]: First\n[^1]: Duplicate")
         self.assertIn(">Sources</h2>", document.render("## Sources\n\nOrdinary section.").html)
         self.assertIn("&lt;script&gt;", document.render("[^1]: <script>bad()</script>").html)
+
+    def test_claim_badges_preserve_sentences_and_anchors_when_status_changes(self):
+        original = document.render("A claim. [!assumed]")
+        revised = document.render("A claim. [!verified] [^1]\n\n[^1]: Supporting source")
+        self.assertIn('data-claim="assumed"', original.html)
+        self.assertIn('data-claim="verified"', revised.html)
+        self.assertNotIn("citation required", revised.html)
+        self.assertEqual(original.units[0].text, revised.units[0].text)
+        anchor = {"start": 1, "end": 1, "quote": [original.units[0].text]}
+        self.assertFalse(document.relocate(anchor, revised.units)["outdated"])
+
+    def test_verified_claim_needs_a_defined_attached_citation_not_literal_code(self):
+        for source in ("Claim [!verified]", "Claim [!verified] [^9]",
+                       "Claim [!verified] `[^1]`\n\n[^1]: Reference"):
+            self.assertIn('data-missing="true"', document.render(source).html)
+            self.assertIn("citation required", document.render(source).html)
+        literal = document.render("Use `[!verified]`.\n\n```text\n[!derived]\n```")
+        self.assertNotIn('class="claim-status"', literal.html)
+
+    def test_claim_badges_on_fences_lists_and_table_cells(self):
+        source = ("```svg [!derived] [^1]\n<svg><text>A</text></svg>\n```\n\n"
+                  "```widget Caption [!assumed]\n<p>Widget</p>\n```\n\n"
+                  "```math [!verified] [^1]\nx^2\n```\n\n"
+                  "- Claim [!verified] [^1]\n\n"
+                  "| A | B |\n|---|---|\n| Claim [!assumed] | 2 |\n\n[^1]: Reference")
+        rendered = document.render(source)
+        self.assertEqual(rendered.html.count('class="claim-status"'), 5)
+        self.assertNotIn("citation required", rendered.html)
+        self.assertNotIn("[!assumed]", rendered.html)
+        self.assertNotIn("[!derived]", rendered.html)
+
+    def test_table_status_cell_uses_citations_attached_to_the_same_row(self):
+        rendered = document.render(
+            "| Claim | Status |\n|---|---|\n"
+            "| A claim [^1] | [!verified] |\n"
+            "| Not evidence `[^1]` | [!verified] |\n\n[^1]: Reference"
+        )
+        self.assertEqual(rendered.html.count('data-claim="verified"'), 2)
+        self.assertEqual(rendered.html.count('data-missing="true"'), 1)
 
 
 class RelocateTest(unittest.TestCase):

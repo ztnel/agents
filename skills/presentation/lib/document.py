@@ -17,7 +17,11 @@ from collections.abc import Callable
 
 from latex import to_mathml
 
-WIDGET_LANGS = ("widget", "interactive", "html")
+FIGURE = re.compile(r'<figure class="u u-(?:widget|diagram)" data-u="(\d+)".*?</figure>', re.S)
+MERMAID_PAGE = ('<div class="stage mermaid"></div><pre id="source" hidden>{source}</pre>'
+                '<script src="/mermaid.min.js"></script><script src="/mermaid-view.js"></script>')
+WIDGET_SRC = re.compile(r'<iframe src="/widget/([0-9a-f]+)"')
+WIDGET_LANGS = ("widget", "interactive", "html", "scene", "mermaid")
 FENCE = re.compile(r"^(```+|~~~+)\s*([\w+-]*)(?:\s+(.*?))?\s*$")
 HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
 RULE = re.compile(r"^\s*([-*_])(\s*\1){2,}\s*$")
@@ -33,6 +37,9 @@ INLINE_MATH = re.compile(r"(?<![\\\w$])\$(?=\S)((?:\\.|[^$\\])+?)(?<=\S)\$(?![\w
 LABEL = re.compile(r"data-label\s*=\s*(\"([^\"]*)\"|'([^']*)')")
 SOURCE_REF = re.compile(r"\[\^([1-9]\d*)\]")
 SOURCE_DEF = re.compile(r"^\[\^([1-9]\d*)\]:\s*(.+)$")
+#: Trailing Markdown comment naming the models that wrote a saved document; other renderers hide it.
+AUTHORS = re.compile(r"\n*^\[//\]: # \(authors: ([^()\n]*)\)\s*\Z", re.M)
+CLAIM = re.compile(r"\[!(verified|derived|assumed)\]")
 
 
 @dataclass
@@ -62,7 +69,8 @@ class Rendered:
     widgets: dict[str, str] = field(default_factory=dict)  # key -> agent-authored HTML, served sandboxed
 
 
-def inline(text: str, cite: Callable[[str], str] | None = None) -> str:
+def inline(text: str, cite: Callable[[str], str] | None = None,
+           claim: Callable[[str, list[str]], str] | None = None) -> str:
     """Escape *text* and apply code, math, strong, emphasis and link spans."""
     codes: list[str] = []
 
@@ -73,6 +81,9 @@ def inline(text: str, cite: Callable[[str], str] | None = None) -> str:
     text = re.sub(r"`([^`]+)`", lambda m: keep(f"<code>{html.escape(m.group(1))}</code>"), text)
     text = DISPLAY_MATH.sub(lambda m: keep(to_mathml(m.group(1), display=True)), text)
     text = INLINE_MATH.sub(lambda m: keep(to_mathml(m.group(1))), text)
+    if claim:
+        refs = SOURCE_REF.findall(text)
+        text = CLAIM.sub(lambda m: keep(claim(m.group(1), refs)), text)
     if cite:
         text = SOURCE_REF.sub(lambda m: keep(cite(m.group(1))), text)
     text = text.replace("\\$", "$")
@@ -180,8 +191,15 @@ class _Builder:
         return (f'<a class="source-ref" href="#source-{number}" data-source="{number}" '
                 f'aria-label="Source {number}"></a>')
 
-    def inline(self, text: str) -> str:
-        return inline(text, self.cite)
+    def inline(self, text: str, attached: list[str] | None = None) -> str:
+        return inline(text, self.cite, lambda status, refs: self.claim(status, refs + (attached or [])))
+
+    def claim(self, status: str, refs: list[str]) -> str:
+        missing = status == "verified" and not any(number in self.sources for number in refs)
+        warning = ' data-missing="true"' if missing else ""
+        label = status + (": citation required" if missing else "")
+        return (f'<span class="claim-status" data-claim="{status}"{warning} '
+                f'role="note" aria-label="{label}" title="{label}"></span>')
 
     def bibliography(self) -> None:
         if not self.sources and not self.citations:
@@ -207,9 +225,24 @@ class _Builder:
         return f'<{tag} class="u u-{kind}" data-u="{index}" data-line="{line}"{attrs}>{body}</{tag}>'
 
 
+def split_authors(source: str) -> tuple[str, list[str]]:
+    """Separate the document from its trailing authors comment."""
+    found = AUTHORS.search(source)
+    if not found:
+        return source, []
+    return source[:found.start()] + "\n", [name for name in re.split(r"\s*,\s*", found[1].strip()) if name]
+
+
+def sign(source: str, authors: list[str]) -> str:
+    """Return *source* ending in exactly one authors comment, or none when nobody is credited."""
+    body = split_authors(source)[0]
+    return f"{body.rstrip()}\n\n[//]: # (authors: {', '.join(authors)})\n" if authors else source
+
+
 def render(source: str) -> Rendered:
     """Render the supported Markdown subset to HTML plus its ordered unit list."""
-    lines = source.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    source = split_authors(source.replace("\r\n", "\n").replace("\r", "\n"))[0]
+    lines = source.split("\n")
     b = _Builder(lines)
     # Collect definitions outside literal blocks before rendering references.
     i = 0
@@ -248,6 +281,8 @@ def render(source: str) -> Rendered:
         fence = FENCE.match(stripped)
         if fence:
             marker, lang, info = fence.group(1), fence.group(2).lower(), (fence.group(3) or "").strip()
+            badges = "".join(b.claim(status, SOURCE_REF.findall(info)) for status in CLAIM.findall(info))
+            info = CLAIM.sub("", info).strip()
             body: list[str] = []
             i += 1
             while i < len(lines) and not lines[i].strip().startswith(marker[0] * len(marker)):
@@ -257,26 +292,34 @@ def render(source: str) -> Rendered:
             if lang in ("math", "latex", "tex"):
                 tex = "\n".join(body).strip()
                 refs = "".join(b.cite(n) for n in SOURCE_REF.findall(info))
-                b.out.append(b.unit(number, "math", to_mathml(tex, display=True) + refs, "div", tex=tex))
+                b.out.append(b.unit(number, "math", to_mathml(tex, display=True) + badges + refs, "div", tex=tex))
             elif lang in WIDGET_LANGS:
                 source = "\n".join(body)
+                if lang == "scene":
+                    spec = source.rstrip().rstrip(";")
+                    call = spec.lstrip().startswith("dm.scene(")
+                    source = f"<script>\n{spec}\n</script>" if call else f"<script>dm.scene(\n{spec}\n)</script>"
+                elif lang == "mermaid":
+                    source = MERMAID_PAGE.format(source=html.escape(source))
                 key = hashlib.sha256(source.encode()).hexdigest()[:16]
                 b.widgets[key] = source
                 caption_text = SOURCE_REF.sub("", info).strip()
-                name = html.escape(caption_text or "interactive")
-                frame = (f'<iframe src="/widget/{key}" sandbox="allow-scripts" title="{name}" '
+                kind = lang if lang in ("scene", "mermaid") else "widget"
+                fallback = "diagram" if kind == "mermaid" else "interactive"
+                name = html.escape(caption_text or fallback)
+                frame = (f'<iframe src="/widget/{key}" sandbox="allow-scripts" aria-label="{name}" '
                          f'referrerpolicy="no-referrer"></iframe>')
                 refs = "".join(b.cite(n) for n in SOURCE_REF.findall(info))
-                caption = f"<figcaption>{name}{refs}</figcaption>" if info else ""
-                b.out.append(b.unit(number, "widget", frame + caption, "figure", text=f"[widget] {caption_text or 'interactive'}"))
+                caption = f"<figcaption>{name}{badges}{refs}</figcaption>" if info or badges else ""
+                b.out.append(b.unit(number, "widget", frame + caption, "figure", text=f"[{kind}] {caption_text or fallback}"))
             elif lang == "svg":
                 svg = sanitize_svg("\n".join(body))
                 labels = [html.unescape(m.group(2) if m.group(2) is not None else m.group(3))
                           for m in LABEL.finditer(svg)]
                 caption = next((lbl for lbl in labels if lbl), "diagram")
                 refs = "".join(b.cite(n) for n in SOURCE_REF.findall(info))
-                if refs:
-                    svg += f'<figcaption class="diagram-sources">{refs}</figcaption>'
+                if refs or badges:
+                    svg += f'<figcaption class="diagram-sources">{badges}{refs}</figcaption>'
                 b.out.append(b.unit(number, "diagram", svg, "figure", labels=labels,
                                     text=f"[diagram] {caption}",
                                     content=" ".join(plain(t) for t in SVG_TEXT.findall(svg))))
@@ -330,6 +373,11 @@ def render(source: str) -> Rendered:
     return Rendered(title, "\n".join(b.out), b.units, b.widgets)
 
 
+def figures(rendered: Rendered) -> list[tuple[Unit, str]]:
+    """Each diagram, widget and scene with its rendered markup, in document order."""
+    return [(rendered.units[int(m.group(1))], m.group(0)) for m in FIGURE.finditer(rendered.html)]
+
+
 def _block_start(lines: list[str], i: int) -> bool:
     s = lines[i].strip()
     return bool(FENCE.match(s) or HEADING.match(s) or s.startswith("$$") or RULE.match(s) or s.startswith(">")
@@ -353,13 +401,19 @@ def _cells(row: str) -> list[str]:
 
 
 def _table(lines: list[str], i: int, b: _Builder) -> int:
+    def cells_html(cells: list[str], tag: str) -> str:
+        refs: list[str] = []
+        for cell in cells:
+            inline(cell, lambda number: refs.append(number) or "")
+        return "".join(f"<{tag}>{b.inline(cell, refs)}</{tag}>" for cell in cells)
+
     head = _cells(lines[i])
-    rows = [b.unit(i + 1, "row", "".join(f"<th>{b.inline(c)}</th>" for c in head), "tr",
+    rows = [b.unit(i + 1, "row", cells_html(head, "th"), "tr",
                    text=" | ".join(plain(b.inline(c)) for c in head))]
     i += 2
     while i < len(lines) and lines[i].strip().startswith("|"):
         cells = _cells(lines[i])
-        rows.append(b.unit(i + 1, "row", "".join(f"<td>{b.inline(c)}</td>" for c in cells), "tr",
+        rows.append(b.unit(i + 1, "row", cells_html(cells, "td"), "tr",
                            text=" | ".join(plain(b.inline(c)) for c in cells)))
         i += 1
     b.out.append(f"<table>{''.join(rows)}</table>")
