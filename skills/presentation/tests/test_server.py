@@ -53,6 +53,19 @@ class ServerTest(unittest.TestCase):
             self.call("/agent/read", token="wrong")
         self.assertEqual(ctx.exception.code, 403)
 
+    def test_a_page_full_of_figures_can_connect_at_once(self):
+        busy = server.Server(self.srv.session, "tok")
+        self.addCleanup(busy.server_close)
+        clients = []
+        for _ in range(60):  # nothing is accepted yet, so every connection has to queue
+            client = socket.create_connection(("127.0.0.1", busy.server_port), timeout=2)
+            self.addCleanup(client.close)
+            client.sendall(b"GET / HTTP/1.0\r\n\r\n")
+            clients.append(client)
+        threading.Thread(target=busy.serve_forever, daemon=True).start()
+        self.addCleanup(busy.shutdown)
+        self.assertTrue(all(client.recv(8) == b"HTTP/1.0" for client in clients))
+
     def test_waiting_agent_is_shown_and_receives_comment_until_answered(self):
         thread, result = self.wait_async()
         self.assertEqual(self.call("/api/state")["agent"], {"state": "waiting", "models": ["m-1"]})
