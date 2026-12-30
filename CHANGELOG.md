@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+- Scene charts redraw fewer points, so heavy pages animate more smoothly.
+
 ### Fixed
 - `o` expands a clicked scene or widget without pressing `Esc` first.
 

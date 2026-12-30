@@ -473,6 +473,25 @@ class BrowserTest(unittest.TestCase):
         self.assertEqual(good.locator(".c-part").count(), 3)
         bad.get_by_text('did you mean "resistor"?').wait_for()
 
+    def test_chart_sampling_scales_with_its_display_width(self):
+        self.page.set_viewport_size({"width": 450, "height": 900})
+        chart = """{
+          charts: [{ title: "Curve", x: [0, 10],
+            series: { Curve: (x, s) => { window.samples = (window.samples || 0) + 1; return x * x; } } }]
+        }"""
+        self.doc.write_text("# Curve\n\n" + scene(chart) + "\n")
+        frame = self.page.frame_locator(".u-widget iframe")
+        plot = frame.locator(".scene-plot")
+        plot.wait_for()
+        frame.get_by_role("button", name="Pause").click()
+        samples, width = plot.evaluate("""node => {
+          window.samples = 0;
+          node.dispatchEvent(new PointerEvent("pointermove", {clientX: 100}));
+          return [window.samples, node.clientWidth];
+        }""")
+        self.assertGreater(samples, 100)
+        self.assertLessEqual(samples, width + 1)
+
     def test_mermaid_is_themed_fills_fullscreen_and_reaches_the_pdf_snapshot(self):
         self.doc.write_text("# Sequence\n\n```mermaid Handshake\nsequenceDiagram\n  autonumber\n"
                             "  A->>B: SYN\n  Note over A,B: a note\n```\n")
