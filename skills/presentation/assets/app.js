@@ -1774,6 +1774,9 @@ addEventListener("message", (event) => {
   } else if (data.type === "escape") {
     leaveWidget(frame);
     if (expandedDiagram?.figure === frame.closest(".u")) closeExpandedDiagram();
+  } else if (data.type === "expand" && !expandedDiagram) {
+    const i = units.indexOf(frame.closest(".u"));
+    if (i >= 0) { moveTo(i, 0, false); expandDiagram(units[i]); }
   } else if (data.type === "focus-boundary" && expandedDiagram?.figure === frame.closest(".u")) {
     expandedDiagram.focusTarget.focus({ preventScroll: true });
   }
