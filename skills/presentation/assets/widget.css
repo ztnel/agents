@@ -168,10 +168,4 @@ body.fullscreen > .scene-stage > .scene-charts.timeline { flex: 2 1 0; grid-auto
 .c-part.alert .c-ink { stroke: var(--red); }
 .scene-view:has(.c-part) { background: none; }
 
-/* mermaid */
-.mermaid svg text { font-size: inherit; }
-.mermaid svg :is(.sequenceNumber, .slice, .branchLabel text, .section-root text) { fill: var(--bg) !important; }
-.mermaid svg .commit-arrows .arrow { fill: none !important; }
-.mermaid svg .marker circle { fill: var(--bg) !important; }
-body.fullscreen > .mermaid > svg { max-width: none !important; }
 pre.scene-errors { white-space: pre-wrap; font-family: var(--mono); }

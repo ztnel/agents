@@ -35,7 +35,6 @@ flowchart LR
         presentation_ui["Presentation page<br/>Annotations / :clip / print"]
         pdf_renderer["Local Playwright / Chromium<br/>Figure check"]
         tuicr_ui["tuicr TUI<br/>Comments / :clip"]
-        external_mmdr["External mmdr MCP / viewer"]
     end
 
     skill_developer --> skill_presentation
@@ -56,10 +55,9 @@ flowchart LR
     classDef external fill:#302347,color:#f5f3ff,stroke:#c4b5fd
     class skill_developer,skill_demystifier,human contract
     class skill_presentation,skill_writer,skill_github_issue,skill_git_commit,skill_agents_md,skill_skill_writer,skill_git_worktree capability
-    class mcp_github,presentation_ui,pdf_renderer,tuicr_ui,external_mmdr external
+    class mcp_github,presentation_ui,pdf_renderer,tuicr_ui external
 ```
 
-mmdr keeps its own MCP server and agent replies in its repository; this change does not affect it.
 Unconnected support skills are activated by their task triggers, not dependencies of the developer workflow.
 
 ## Policy and review loop
@@ -109,16 +107,16 @@ flowchart LR
 | Presentation export | `:w` opens the native browser print dialog online or offline; the human chooses Save as PDF and enables background graphics. No companion Markdown is saved. `:wq` leaves the session open because browsers cannot report whether printing was canceled. |
 | Document clipboard | `yy`, `yap`, `yiw` and visual `y` copy rendered sentence, paragraph, word or selected text through the browser clipboard API. They do not send clipboard contents to the server or agent. Annotation-editor `yy` remains line-based. |
 | Scene engine | A `scene` fence holds a declarative JavaScript object. `scene.js`, `glyphs.js` and `schematic.js` run in the widget sandbox and own layout, routing, symbols, motion, charts, controls and steps; invalid specs name the path and fix on the page. Circuits are drawn as schematics on a grid: loose ends and shorts are rejected on the page, and the figure check reports currents that break Kirchhoff's current law or a transformer's turns ratio. Preferring scenes over hand-written SVG is a prose policy. |
-| Mermaid diagrams | A `mermaid` fence is drawn by the vendored Mermaid 13.0.0 in the same widget sandbox, without network access, in the page's theme. The figure check reports syntax errors with their document line. Each diagram is one annotation target; per-part feedback belongs to the separate mmdr app. Choosing Mermaid for static structure and scenes for change is a prose policy. |
+| Mermaid diagrams | A `mermaid` fence or `.mmd` file is drawn in the page by the vendored Mermaid 13.0.0, in the page's theme. Mermaid's strict mode and the page's Content Security Policy block scripts in a diagram. Every node, edge, label and message is an annotation target, anchored to its id in the source, so notes survive label edits; a note on a removed part is marked outdated. The figure check reports syntax errors with their document line, low contrast and crowding. Choosing Mermaid for static structure and scenes for change is a prose policy. |
 | Figure check | `presentation.py check` renders each figure in local Playwright/Chromium with all other requests aborted, sweeps scene parameters to their limits and returns errors, warnings and screenshots. `open` runs the same check and refuses a page with errors; warnings are only reported, and a missing renderer skips the check. |
-| Fullscreen diagrams | Press `o` on a selected figure to open an in-place browser popover; Escape restores its inline view without moving or reloading it. Keyboard focus stays in its controls. Widget `postMessage` layout updates toggle `body.fullscreen`, keeping visualization and controls separate. |
+| Fullscreen diagrams | Press `o` on a selected figure to expand it in place over the document; Escape restores its inline view without moving or reloading it. The annotation panel and status line stay usable, so any figure can be annotated in fullscreen. Diagrams also zoom and pan. Widget `postMessage` layout updates toggle `body.fullscreen`, keeping visualization and controls separate. |
 | Claim status | Optional `[!verified]`, `[!derived]` and `[!assumed]` badges persist in Markdown and render on the page/PDF. Agents use them selectively for evidence or uncertainty, not page descriptions or instructions (a prose policy). The renderer flags verified claims without a defined attached citation; it does not fact-check them. |
 | Client neutrality | Skills name capabilities, never a client or its tools; `tests/test_host_neutral.py` enforces it. Client facts live in package-root files and `tests/smoke/<client>.py`. Copilot and Cursor are the [supported clients](ARCH.md#design-criteria). CI runs discovery for Copilot only. |
 | Commit provenance | `git-commit` commits with `Generated-by`, `Approved-by` and `Reviewed-by` trailers and does not identify the client. See [commit provenance](ARCH.md#commit-provenance). |
 | Diagram maintenance | `tests/test_infrastructure_drawing.py` checks owned skill/MCP node inventory. Humans audit relationship accuracy, design separation, and policy meaning. |
 
 Standalone support skills remain task-triggered, not fabricated dependencies of every workflow skill.
-The external `mermaid-review` skill and mmdr package belong to the separate mmdr repository; built-in host tools and stale installed plugin versions are outside this repository's inventory.
+Built-in host tools and stale installed plugin versions are outside this repository's inventory.
 `writer` has a standalone comparison helper; do not infer a shared-library dependency from group membership.
 
 ## Sources of truth

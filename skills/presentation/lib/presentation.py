@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """presentation — show the human a document they can annotate.
 
-    presentation.py open  <doc.md> --model M [--no-browser | --browser] [--restart]
+    presentation.py open  <doc.md|diagram.mmd> --model M [--no-browser | --browser] [--restart]
     presentation.py check <doc.md> [--shots DIR]
     presentation.py close <doc.md>
     presentation.py list
@@ -44,8 +44,8 @@ def session_dir(doc: Path, create: bool = False) -> Path:
 
 def resolve(doc: str) -> Path:
     path = Path(doc).expanduser().resolve()
-    if path.suffix.lower() not in (".md", ".markdown"):
-        raise UsageError(f"{path} is not a Markdown file")
+    if path.suffix.lower() not in (".md", ".markdown", *document.MERMAID_SUFFIXES):
+        raise UsageError(f"{path} is not a Markdown (.md) or Mermaid (.mmd) file")
     return path
 
 
@@ -182,11 +182,13 @@ def cmd_check(args) -> dict:
 def audit(doc: Path, shots: Path) -> dict:
     """Render every figure offline and report what the author should fix."""
     try:
-        rendered = document.render(doc.read_text(encoding="utf-8"))
+        rendered = document.render_file(doc, doc.read_text(encoding="utf-8"))
     except ValueError as exc:
         return {"ok": False, "document": str(exc), "figures": []}
     shots.mkdir(parents=True, exist_ok=True)
     css = '<link rel="stylesheet" href="/style.css"><style>html,body{height:auto;overflow:visible}#doc{padding:12px}</style>'
+    draw = ('<script src="/mermaid.min.js"></script><script src="/mermaid-view.js"></script>'
+            '<script>drawMermaid(document.querySelector("figure"), "diagram").then((error) => { window.__mermaid = { error }; })</script>')
     figures, pages = [], {}
     for unit, markup in document.figures(rendered):
         widget = document.WIDGET_SRC.search(markup)
@@ -195,10 +197,14 @@ def audit(doc: Path, shots: Path) -> dict:
             source = rendered.widgets[widget.group(1)]
             pages[page] = server.WIDGET_PAGE.replace("{body}", source)
         else:
-            source = ""
-            pages[page] = f'<!doctype html><html><head><meta charset="utf-8">{css}</head><body><article id="doc">{markup}</article></body></html>'
+            script = draw if unit.text.startswith("[mermaid]") else ""
+            pages[page] = (f'<!doctype html><html><head><meta charset="utf-8">{css}</head>'
+                           f'<body><article id="doc">{markup}</article>{script}</body></html>')
         named = unit.text[1:].split("]", 1)[0]
-        figures.append({"line": unit.line, "kind": named if named in ("scene", "mermaid") else unit.kind, "caption": unit.text.split("] ", 1)[-1], "page": page})
+        figures.append({"line": unit.line, "kind": named if named in ("scene", "mermaid") else unit.kind,
+                        "caption": unit.text.split("] ", 1)[-1], "page": page,
+                        # Lines of the document above the figure's own first line.
+                        "above": 0 if doc.suffix.lower() in document.MERMAID_SUFFIXES else unit.line})
     if not figures:
         return {"ok": True, "figures": []}
     payload = {"assets": str(server.ASSETS), "static": server.STATIC, "shots": str(shots), "pages": pages, "figures": figures}

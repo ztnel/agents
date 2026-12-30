@@ -61,8 +61,11 @@ name to `references/scene.md`.
 nets, and solves the wire currents from the parts' currents.
 
 `assets/mermaid.min.js` is the unmodified `dist/mermaid.min.js` of `mermaid@13.0.0`
-(licence in `mermaid.LICENSE`); only Mermaid frames load it. `assets/mermaid-view.js`
-sets the theme and reports syntax errors. To upgrade, run
+(licence in `mermaid.LICENSE`); the page loads it only for documents with a Mermaid
+diagram and draws in place, not in a frame: Mermaid's `strict` mode and the page's
+Content Security Policy both block scripts in a diagram. `assets/mermaid-view.js` sets the theme, returns syntax
+errors and names each part from Mermaid's `data-ast` ids (`data-label`), which
+annotations use as their anchor. To upgrade, run
 `npm pack mermaid@<version>`, replace both files and run the browser tests.
 
 ## Printing
@@ -79,7 +82,8 @@ They require Chromium and WebKit:
 They exercise native printing, offline behavior, clipboard yanks, claim badges,
 controls, fixed status placement, cursor motion preferences and disconnection.
 Diagrams and widgets expand in place with `o` when selected.
-Escape restores the inline view; iframe controls and animation state survive.
+The figure covers the document but not the annotation panel or status line, so it can
+be annotated there. Escape restores the inline view; iframe controls and animation state survive.
 Widgets receive the layout change through `body.fullscreen`.
 
 Profile six chart scenes against a Git revision with

@@ -57,16 +57,25 @@ main { display: flex; flex: 1; min-height: 0; position: relative; --panel-w: min
 #doc figure figcaption { margin-top: 8px; color: var(--muted); font-size: 13px; }
 .diagram-controls { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
 .diagram-controls button { padding: 3px 12px; font-size: 12px; }
+/* Fullscreen covers the document but leaves the status line and annotation panel usable. */
 #doc figure.expanded-diagram {
-  position: fixed; inset: 12px; width: calc(100vw - 24px); height: calc(100dvh - 24px);
+  position: fixed; inset: 0 0 var(--status-h, 32px); z-index: 4;
   max-width: none; max-height: none; margin: 0; padding: 16px; display: flex;
-  flex-direction: column; gap: 12px; overflow: auto; box-shadow: 0 24px 80px #0009;
+  flex-direction: column; gap: 12px; overflow: auto; border-radius: 0;
 }
-#doc figure.expanded-diagram::backdrop { background: #0d1117cc; backdrop-filter: blur(4px); }
+#doc:focus { outline: none; }
+#doc figure.expanded-diagram.cursor { outline-offset: -2px; }
+body.figure-open > header { display: none; }
+body.figure-open #marks { z-index: 4; }
+@media (min-width: 900px) { body.panel-open #doc figure.expanded-diagram { right: calc(var(--panel-w) + 24px); } }
+#doc figure.expanded-diagram:has(> svg) { overflow: hidden; touch-action: none; padding-bottom: 0; gap: 0; }
+#doc figure.expanded-diagram > svg { transform-origin: 0 0; max-width: none !important; }
 #doc figure.expanded-diagram > svg,
 #doc figure.expanded-diagram > iframe { flex: 1 1 0; min-height: 0; width: 100%; }
 #doc figure.expanded-diagram > svg { height: 0; }
 #doc figure.expanded-diagram > :is(figcaption, .diagram-controls, .diagram-sources) { flex-shrink: 0; margin: 0; }
+/* A zoomed drawing passes behind the caption and controls. */
+#doc figure.expanded-diagram > svg ~ :is(figcaption, .diagram-controls, .diagram-sources) { position: relative; z-index: 1; margin: 0 -16px; padding: 8px 16px; background: var(--panel); }
 #doc figure.expanded-diagram .diagram-controls { position: sticky; bottom: 0; background: var(--panel); }
 #doc li { margin: .2em 0; }
 #doc .source-ref { display: inline-block; position: relative; top: -.45em; margin: 0 .12em; padding: 0 .1em; color: #859fbd; font: .72em/1 var(--mono); text-decoration: none; user-select: none; -webkit-user-select: none; }
@@ -110,18 +119,32 @@ figure.u.has-note { outline: 1px solid var(--green); }
 #doc svg [data-label].element { filter: drop-shadow(0 0 4px var(--cyan)) drop-shadow(0 0 8px #39c5cf99); }
 #doc svg [data-label].element :is(rect, circle, ellipse, polygon, path, line), #doc svg :is(rect, circle, ellipse, polygon, path, line)[data-label].element { stroke: var(--cyan) !important; }
 
+#doc svg [data-label].noted { filter: drop-shadow(0 0 3px var(--green)) drop-shadow(0 0 1px var(--green)); }
+#doc svg [data-label].focus-noted { filter: drop-shadow(0 0 3px var(--purple)) drop-shadow(0 0 1px var(--purple)); }
+#doc svg [data-label].noted.element { filter: drop-shadow(0 0 2px var(--green)) drop-shadow(0 0 6px var(--cyan)); }
+
+/* Mermaid: its own theme colours the drawing */
+.mermaid-bench { position: absolute; left: 0; top: 0; height: 0; overflow: hidden; visibility: hidden; }
+#doc .mermaid-source { display: none; }
+#doc .figure-error { margin: 0; padding: 12px 14px; border-color: var(--red); background: #2a1215; color: var(--fg); font: 12.5px/1.6 var(--mono); text-align: left; white-space: pre-wrap; }
+#doc [data-mermaid] svg :is(.sequenceNumber, .slice, .branchLabel text, .section-root text) { fill: var(--bg) !important; }
+#doc [data-mermaid] svg .tick text { font-size: 11.5px; }
+#doc [data-mermaid] svg .commit-arrows .arrow { fill: none !important; }
+#doc [data-mermaid] svg .marker circle { fill: var(--bg) !important; }
+#doc [data-mermaid] svg .hit.hit.hit { fill: none !important; stroke: transparent !important; stroke-width: 14px !important; stroke-dasharray: none !important; pointer-events: stroke; }
+
 /* Diagram palette for agent-authored SVG */
 #doc svg { font-family: var(--mono); }
-#doc svg .box { fill: var(--raised); stroke: var(--border); stroke-width: 1.5; rx: 8; }
-#doc svg .box.accent { fill: #0c2d3a; stroke: var(--cyan); }
-#doc svg .box.warn { fill: #341f00; stroke: var(--amber); }
-#doc svg .box.ok { fill: #0f2d19; stroke: var(--green); }
-#doc svg .box.alt { fill: #271a40; stroke: var(--purple); }
-#doc svg .edge { stroke: var(--muted); stroke-width: 1.5; fill: none; }
-#doc svg .edge.accent { stroke: var(--cyan); }
-#doc svg text, #doc svg .label { fill: var(--fg); font-size: 14px; }
-#doc svg .muted { fill: var(--muted); font-size: 12px; }
-#doc svg .arrow { fill: var(--muted); }
+#doc figure:not([data-mermaid]) svg .box { fill: var(--raised); stroke: var(--border); stroke-width: 1.5; rx: 8; }
+#doc figure:not([data-mermaid]) svg .box.accent { fill: #0c2d3a; stroke: var(--cyan); }
+#doc figure:not([data-mermaid]) svg .box.warn { fill: #341f00; stroke: var(--amber); }
+#doc figure:not([data-mermaid]) svg .box.ok { fill: #0f2d19; stroke: var(--green); }
+#doc figure:not([data-mermaid]) svg .box.alt { fill: #271a40; stroke: var(--purple); }
+#doc figure:not([data-mermaid]) svg .edge { stroke: var(--muted); stroke-width: 1.5; fill: none; }
+#doc figure:not([data-mermaid]) svg .edge.accent { stroke: var(--cyan); }
+#doc figure:not([data-mermaid]) svg text, #doc figure:not([data-mermaid]) svg .label { fill: var(--fg); font-size: 14px; }
+#doc figure:not([data-mermaid]) svg .muted { fill: var(--muted); font-size: 12px; }
+#doc figure:not([data-mermaid]) svg .arrow { fill: var(--muted); }
 
 /* Annotation panel */
 #panel { position: absolute; top: 12px; right: 12px; bottom: 12px; width: var(--panel-w); overflow-y: auto; padding: 0 14px 24px; background: #161b22f2; border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 12px 32px #010409cc; backdrop-filter: blur(6px); z-index: 5; }
@@ -224,7 +247,7 @@ button:hover { background: var(--border); }
   .u:not(figure) { background: none !important; }
   .u { box-shadow: none !important; text-decoration: none !important; outline: none !important; }
   .u[data-count]::after { display: none; }
-  #doc svg [data-label].element { filter: none; }
+  #doc svg [data-label]:is(.element, .noted) { filter: none; }
   #doc figure.u-diagram > svg { outline: none !important; }
   #doc figure, #doc pre, #doc table, #doc tr, #doc h1, #doc h2, #doc h3 { break-inside: avoid; }
   #doc h1, #doc h2, #doc h3 { break-after: avoid; }

@@ -135,7 +135,7 @@ class Session:
             if mtime == self.mtime:
                 return False
             source = self.doc.read_text(encoding="utf-8")
-            rendered = document.render(source)
+            rendered = document.render_file(self.doc, source)
             error = ""
         except (OSError, UnicodeDecodeError, ValueError) as exc:
             mtime, rendered, error = None, self.rendered, f"cannot read {self.doc}: {exc}"

@@ -29,14 +29,47 @@ TEXT_AUDIT = """(root) => {
   return out.slice(0, 8);
 }"""
 
+# Colours come from the author's style and classDef lines; the page's own theme always passes.
+DIAGRAM_AUDIT = """(svg) => {
+  const parse = (value) => {
+    const n = (value || '').match(/[\\d.]+(e-?\\d+)?/g)?.map(Number), scale = /^color\\(srgb/.test(value) ? 255 : 1;
+    return n?.length >= 3 ? [n[0] * scale, n[1] * scale, n[2] * scale, n[3] ?? 1] : null;
+  };
+  const over = (top, under) => [0, 1, 2].map((i) => top[i] * top[3] + under[i] * (1 - top[3]));
+  const light = (rgb) => rgb.slice(0, 3).map((v) => v / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+    .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+  const shapes = [...svg.querySelectorAll('rect, path, polygon, circle, ellipse')].filter((s) => !s.closest('defs, marker') && !s.matches('.hit'));
+  const texts = [...svg.querySelectorAll('text')].filter((t) => t.textContent.trim() && t.getClientRects().length);
+  const out = [];
+  for (const text of texts) {
+    const colour = parse(getComputedStyle(text.querySelector('tspan') || text).fill), box = text.getBoundingClientRect();
+    if (!colour) continue;
+    const x = box.x + box.width / 2, y = box.y + box.height / 2;
+    let under = parse(getComputedStyle(svg.parentElement).backgroundColor);
+    for (const shape of shapes) {
+      const area = shape.getBoundingClientRect(), style = getComputedStyle(shape), fill = parse(style.fill);
+      if (!fill || !(shape.compareDocumentPosition(text) & 4) || x < area.left || x > area.right || y < area.top || y > area.bottom) continue;
+      if (!shape.isPointInFill(new DOMPoint(x, y).matrixTransform(shape.getScreenCTM().inverse()))) continue;
+      fill[3] *= +style.fillOpacity * +style.opacity;
+      under = over(fill, under);
+    }
+    const [a, b] = [light(over(colour, under)), light(under)].sort((p, q) => q - p), ratio = (a + 0.05) / (b + 0.05);
+    if (ratio < 4.5) out.push(`text "${text.textContent.trim().slice(0, 40)}" has low contrast (${ratio.toFixed(1)}:1, needs 4.5:1)`);
+  }
+  const nodes = svg.querySelectorAll('.node').length, { width, height } = svg.viewBox.baseVal;
+  if (nodes > 25 || texts.length > 60 || width > 2400 || height > 2400)
+    out.push(`is crowded (${nodes} nodes, ${texts.length} labels, ${Math.round(width)}x${Math.round(height)}); split it into smaller diagrams`);
+  return out.slice(0, 8);
+}"""
 
-def locate(problem: dict, fence: int) -> dict:
+
+def locate(problem: dict, above: int) -> dict:
     """Point a Mermaid syntax error at its document line and drop the parser's excerpt."""
     where = re.search(r"\bline (\d+)(?:, column \d+)?:?\s*", problem["message"])
     if not where:
         return problem
     detail = problem["message"][where.end():].strip().splitlines()
-    return {**problem, "path": f"document line {fence + int(where.group(1))}",
+    return {**problem, "path": f"document line {above + int(where.group(1))}",
             "message": detail[0] if detail else problem["message"]}
 
 
@@ -81,8 +114,12 @@ def check(payload: dict) -> list[dict]:
                     if not problems and not ready and not found:
                         add("error", "scene", "did not start; the block must contain one JavaScript object")
                 elif figure["kind"] == "mermaid":
-                    page.wait_for_function("() => window.__mermaid?.done", timeout=20_000)
-                    found.extend(locate(problem, figure["line"]) for problem in page.evaluate("() => window.__mermaid.problems"))
+                    page.wait_for_function("() => window.__mermaid", timeout=20_000)
+                    if message := page.evaluate("() => window.__mermaid.error"):
+                        found.append(locate({"level": "error", "path": "mermaid", "message": message}, figure["above"]))
+                    else:
+                        for message in page.evaluate(f"() => ({DIAGRAM_AUDIT})(document.querySelector('figure > svg'))"):
+                            add("warning", "diagram", message)
                 else:
                     page.wait_for_timeout(700)
                 for message in page.evaluate(f"() => ({TEXT_AUDIT})(document.body)"):
@@ -93,7 +130,8 @@ def check(payload: dict) -> list[dict]:
                 shot = {"inline": str(image)}
                 if figure["kind"] in ("scene", "mermaid") and not any(p["level"] == "error" for p in found):
                     page.set_viewport_size({"width": 1440, "height": 810})
-                    page.evaluate("() => { document.body.classList.add('fullscreen'); }")
+                    page.evaluate("() => { document.body.classList.add('fullscreen');"
+                                  " document.querySelector('figure')?.classList.add('expanded-diagram'); }")
                     page.wait_for_timeout(400)
                     page.screenshot(path=shots / f"{stem}-fullscreen.png")
                     shot["fullscreen"] = str(shots / f"{stem}-fullscreen.png")

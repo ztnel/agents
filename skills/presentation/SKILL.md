@@ -1,6 +1,6 @@
 ---
 name: presentation
-description: "Present a Markdown document on a live, read-only local page the human annotates and prints to PDF. Supports declarative animated scenes, Mermaid and SVG diagrams, LaTeX math and sandboxed widgets. Annotations stay with the human until they paste them into the conversation with :clip. Use when presenting a document for discussion, including an alignment brief or explainer, or when the human pastes a '## Presentation:' block of annotations. Content and workflow decisions belong to the invoking agent; closing a page is not approval."
+description: "Present a Markdown document or a Mermaid .mmd diagram on a live, read-only local page the human annotates and prints to PDF. Supports declarative animated scenes, Mermaid and SVG diagrams annotated part by part, LaTeX math and sandboxed widgets. Annotations stay with the human until they paste them into the conversation with :clip. Use when presenting a document for discussion, including an alignment brief or explainer, when the human wants to review or comment on a Mermaid diagram, or when the human pastes a '## Presentation:' block of annotations. Content and workflow decisions belong to the invoking agent; closing a page is not approval."
 ---
 
 # `presentation` — show a document the human annotates
@@ -20,7 +20,8 @@ stdlib only). Every command prints JSON. Pass the same document path to each.
 ## Workflow
 
 1. **Build** the page: write `<topic>.md` with your session state, outside the
-   workspace (see *Authoring*).
+   workspace (see *Authoring*). To review one existing diagram, open its `.mmd`
+   file directly.
 2. **Open** it. This one call checks every figure and shows the page; do not run
    `check` first or after.
    ```bash
@@ -39,7 +40,9 @@ stdlib only). Every command prints JSON. Pass the same document path to each.
    1. `topic.md:12` "the selected text" - Why does this overshoot?
    ```
    Line numbers refer to the Markdown source; an entry marked `text since
-   changed` quotes text you have already rewritten.
+   changed` quotes text you have already rewritten. `diagram element: node B "Check"`
+   names the part by its id in the diagram source: `edge A>B`, `message User>Server#2`
+   (the second one), `member Animal#1`.
 4. **Respond** in the conversation, in the document, or both. Saving the document
    updates the page, and annotations follow their text. End your turn again.
 
@@ -78,9 +81,9 @@ animation code for something a scene can show. Draw circuits as schematics (*Cir
 For structure that does not change, such as a flowchart, state machine, sequence,
 class or entity diagram, write a ```` ```mermaid Caption ```` block. The page
 applies its own theme, so omit `%%{init}%%`, `style` and `classDef` colours. If
-the point is how something moves or responds, use a `scene` instead. The diagram
-is one cursor stop, annotated as a whole. This page is its review surface: do not
-open a separate diagram viewer unless the human asks.
+the point is how something moves or responds, use a `scene` instead. The human can
+annotate every node, edge, label and message, inline or fullscreen. Keep ids stable
+when you revise a diagram: annotations follow the id, not the label.
 
 ### Check the figures
 
