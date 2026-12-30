@@ -10,8 +10,10 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 - Presentation comments are annotations: one note per anchor, edited with `i` and deleted with `dd`, with no threads or agent replies. Conversations saved by earlier versions no longer load.
+- The human owns every review. Agents present work, end their turn, and act on pasted comments. Approval is an explicit statement in the conversation, and the human may edit any file during review.
+- `git-commit` no longer requires `--author-model`; `Generated-by` is omitted when the human wrote the whole change.
+- `github-issue`: `issue_review.py prepare` takes the draft, metadata and duplicate list only.
 - `:w` opens the browser's print dialog, also when the server is offline.
-- Agent replies are posted exactly as written, without “Accepted”, “Declined” or “Queued” prefixes. An optional task still queues work.
 - Scene charts redraw fewer points, so heavy pages animate more smoothly.
 
 ### Fixed
@@ -20,6 +22,11 @@ All notable changes to this project will be documented in this file.
 - `o` expands a clicked scene or widget without pressing `Esc` first.
 
 ### Removed
+- The `tuicr` skill. The human opens tuicr and pastes `:clip`; agents need no skill for it.
+- The `tmux` skill.
+- The `tuicr-feedback` MCP server and `skillkit.feedback`, `workqueue`, `tuicrio`, `tmuxio` and `lock`.
+- The approval gate: `skillkit.approval`, `ledger.py` and `role_guard.py`.
+- `tests/e2e`, which exercised the removed feedback loop.
 - The `presentation-feedback` MCP server, `presentation.py wait`, `read`, `reply` and `ask`, and the agent status dot.
 - Saving Markdown beside the PDF, and the server-side PDF export.
 

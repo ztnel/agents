@@ -10,7 +10,7 @@ Agent plugin for personal agent infrastructure, supporting GitHub Copilot CLI an
 The package follows [Agent Plugins 1.0.0](https://agent-plugins.org/specification) except where a simpler structure loads in every supported client; see [spec deviations](docs/ARCH.md#spec-deviations).
 
 - `plugin.json` is the plugin manifest.
-- `.mcp.json` configures the GitHub MCP endpoint and the skill-owned review-feedback servers.
+- `.mcp.json` configures the GitHub MCP endpoint.
 - `skills/` contains Agent Skills discovered as immediate child directories with `SKILL.md`.
 - `agents/` contains custom agents.
 
@@ -39,9 +39,18 @@ grok plugin install ztnel/agents@<version> --trust
 
 Both clients load the skills, the custom agents under `agents/`, and `.mcp.json`.
 Start a custom agent as the main agent with `copilot --agent agents:<name>` (or `/agent agents:<name>`) or `grok --agent agents:<name>`.
-The review-feedback servers require `uv`; see the [shared feedback contract](skills/_lib/README.md).
+The presentation figure check requires `uv`.
 Grok's GitHub MCP connection requires `gh auth login`.
 Commits made through the `git-commit` skill record author models, the approver and reviewers, not the client, so a client's own commit-credit setting has no effect. See [commit provenance](docs/ARCH.md#commit-provenance).
+
+## Review
+
+You own every review. Agents leave work unstaged and stop; you can edit any file yourself.
+
+1. Review the diff in `tuicr`, or the document on its presentation page.
+2. Copy your comments with `:clip` and paste them into the conversation.
+3. Start the next round without the old comments: `:clear` on the page; `:clear` then `:w` in tuicr, which also resets reviewed-file marks.
+4. Say that you approve. Only then does the agent commit.
 
 ## Documentation
 

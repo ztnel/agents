@@ -37,7 +37,7 @@ Reuse `writer` only for concise prose, not for issue workflow policy.
    human-looking identifiers. Never invent identity.
 7. **Use the official GitHub MCP issue tools.** Use `search_issues` for
    duplicate checks, `issue_read` for inspecting candidate duplicates and
-   repository issue context, and `issue_write` only after review approval. Use
+   repository issue context, and `issue_write` only after the human approves. Use
    repository MCP reads for templates and contribution guidance.
 8. **Publish the reviewed provenance table.** `prepare_issue_payload()`
    validates the reviewed draft, keeps the H1 title separate for `issue_write`,
@@ -58,12 +58,22 @@ initialized once with exactly one baseline commit so `HEAD` exists for review.
 Later `save_draft` calls leave `draft.md` and `metadata.json` as unstaged
 working-tree changes in that same repo; they are never auto-committed.
 
-Expose `draft.md` and `metadata.json` on the review surface and wait for its
-approval gate. Publication consumes a provider-neutral `agents.approval/v1`
-receipt through `skillkit.approval`, requiring both files' content fingerprints
-and unchanged workspace `HEAD`. Read the target repository and metadata from
-the reviewed `metadata.json`. The publication gate applies duplicate and
-payload checks independently; it does not depend on a specific review tool.
+## Approval
+
+Tell the human where `draft.md` and `metadata.json` are, then end your turn. They
+read or edit the files in any tool they choose. Publish only after they
+explicitly approve the current draft and target repository in the conversation;
+closing a review tool or sending comments is not approval. After changing an
+approved draft, ask again. Then search for duplicates once more and build the
+payload:
+
+```bash
+$SKILL_DIR/lib/issue_review.py prepare draft.md metadata.json duplicates.json
+```
+
+`duplicates.json` is the JSON list of matches from that search. The command
+refuses an open duplicate, invalid metadata or an invalid provenance table.
+`$SKILL_DIR` is the directory containing this SKILL.md.
 
 ## Public API
 

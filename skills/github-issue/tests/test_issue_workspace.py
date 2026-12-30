@@ -9,13 +9,12 @@ Pins:
 - The workspace is its own git repository, entirely separate from whatever
   repository the issue targets: creating/saving a draft must never dirty the
   target checkout.
-- The workspace has a valid baseline commit (a resolvable ``HEAD``) so tuicr
-  has something to diff the draft against.
+- The workspace has a valid baseline commit (a resolvable ``HEAD``) so a
+  diff tool has something to diff the draft against.
 - A draft's markdown and target metadata are both persisted, and both remain
   **working-tree changes** -- ``save_draft``/updates must never auto-commit
-  ``draft.md``/``metadata.json``. tuicr reviews the unstaged diff; an
-  auto-commit would leave nothing for a human to review or for a close
-  report to cover.
+  ``draft.md``/``metadata.json``. The human reviews the unstaged diff; an
+  auto-commit would leave nothing to review.
 - The same draft identifier reuses the same workspace and its git history,
   rather than creating a fresh one each time.
 """
@@ -163,7 +162,7 @@ class IssueWorkspaceTest(unittest.TestCase):
         self.assertEqual(first_head.stdout.strip(), second_head.stdout.strip())
 
     def test_workspace_has_a_valid_baseline_head_before_any_draft_is_saved(self) -> None:
-        """tuicr needs something to diff the draft against; a workspace with
+        """A diff tool needs something to diff the draft against; a workspace with
         no commits at all has no baseline for that diff.
         """
         workspace = self.mod.ensure_workspace("draft-1")
@@ -179,7 +178,7 @@ class IssueWorkspaceTest(unittest.TestCase):
         )
 
     def test_save_draft_leaves_draft_and_metadata_as_working_tree_changes(self) -> None:
-        """The human review happens on the *unstaged* diff in tuicr. If
+        """The human review happens on the *unstaged* diff. If
         ``save_draft`` auto-commits, there is nothing left to review and no
         working-tree change for a close report to cover.
         """
@@ -206,7 +205,7 @@ class IssueWorkspaceTest(unittest.TestCase):
         )
         self.assertNotEqual(
             diff.returncode, 0,
-            "draft.md/metadata.json must differ from HEAD (uncommitted) for tuicr to review",
+            "draft.md/metadata.json must differ from HEAD (uncommitted) for review",
         )
 
     def test_updating_a_saved_draft_remains_uncommitted(self) -> None:

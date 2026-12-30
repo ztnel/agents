@@ -1,6 +1,6 @@
 ---
 name: git-commit
-description: "Commit reviewed, already-staged changes with a provenance trailer block: Generated-by lists each distinct author model (a commit can mix authors, e.g. a generator wrote the implementation and the adversary the tests), Approved-by the local human's git identity, and Reviewed-by the human approver first, then any agent reviewer model IDs. Never stages anything; never pushes. Use when a human asks to commit reviewed changes and wants authorship and review provenance recorded in the commit message."
+description: "Commit reviewed, already-staged changes with a provenance trailer block: Generated-by lists each distinct author model (a commit can mix authors, and human-only changes name none), Approved-by the local human's git identity, and Reviewed-by the human approver first, then any agent reviewer model IDs. Never stages anything; never pushes. Use when a human asks to commit reviewed changes and wants authorship and review provenance recorded in the commit message."
 allowed-tools: bash
 ---
 
@@ -31,7 +31,7 @@ Reviewed-by: <name> <email>, <reviewer-model-1>, <reviewer-model-2>
 - **Generated-by**: one comma-separated line with each distinct model that
   *generated* part of the staged code, not necessarily the one running this
   skill. A commit may mix authors (e.g. the generator wrote the implementation
-  and the adversary the tests).
+  and the adversary the tests). Omitted when the human wrote the whole change.
 - **Approved-by**: the local human's git identity (`user.name` / `user.email`).
 - **Reviewed-by**: one comma-separated line with the **human approver first**,
   then zero or more agent reviewer model IDs. Always present, so review is always
@@ -40,9 +40,9 @@ Reviewed-by: <name> <email>, <reviewer-model-1>, <reviewer-model-2>
 ## Roles & model IDs
 
 - **Author model(s)**: the model(s) that wrote the staged code. Pass one
-  `--author-model` per distinct author (**required, repeatable**): your own model
-  ID if you generated it, or the sub-agents' IDs if they did. The developer
-  resolves these from its per-file provenance ledger for the staged set.
+  `--author-model` per distinct author (repeatable): your own model ID if you
+  generated it, or the sub-agents' IDs if they did. Pass none if the human wrote
+  all of it. Never guess: ask if you do not know who wrote a change.
 - **Reviewer models**: any agent(s) that reviewed the change. Pass one
   `--reviewer-model` per agent reviewer. The human approver is added
   automatically as the first reviewer.

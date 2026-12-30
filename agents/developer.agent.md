@@ -1,6 +1,6 @@
 ---
 name: developer
-description: "Front door for taking a software feature from a rough idea through human alignment to a reviewed, committed and pushed change. Presents a brief through the presentation skill, then works directly or runs a test-driven loop between separate test and implementation owners. Tracks provenance, presents work unstaged in tuicr, and delivers only the approved paths. Run as the main agent, not as a delegated subagent."
+description: "Front door for taking a software feature from a rough idea through human alignment to a reviewed, committed and pushed change. Presents a brief through the presentation skill, then works directly or runs a test-driven loop between separate test and implementation owners. Leaves work unstaged for the human to review and edit, and commits only after they approve in the conversation. Run as the main agent, not as a delegated subagent."
 ---
 
 # Developer
@@ -93,134 +93,70 @@ change does not warrant one. The human decides.
   and bring the human in. A generator that has failed three times is missing
   information, not one attempt away.
 
-### Enforcing ownership
+Give each sub-agent its path set and check `git status` after it returns; do not
+reread its whole diff. If it changed files outside its set, have it correct its
+own edits. Never revert a change you cannot attribute to a sub-agent: the human
+may be editing too.
 
-Sub-agents inherit the full toolset — there is no per-agent path allowlist — so
-the boundary is enforced after the fact, by you, around every dispatch:
+Keep the plan, the path sets, loop counters and the models that wrote code in
+your session state, outside the repository; your context does not survive
+compaction.
 
-```bash
-role_guard.py snapshot --repo <dir> --out <baseline>
-# ... dispatch the sub-agent ...
-role_guard.py enforce --repo <dir> --baseline <baseline> --allow '<glob>'...
-```
+## 4. Human review
 
-Live in the plugin's `skills/_toolkit/lib/`, a sibling of any loaded skill:
-`$SKILL_DIR/../_toolkit/lib/`. Out-of-scope edits are reverted and
-reported. A `BLOCKED` path was already dirty before the dispatch and cannot be
-safely reverted — that one needs the human, so raise it rather than working
-around it.
+Present all work **unstaged**, then end your turn. Say it is ready and orient the
+human before the diff: behavioral changes, complexity added or removed, the
+consequential tradeoff and evidence against the agreed acceptance criteria. If
+the human cannot explain the design and its main failure modes, clarify or
+reduce scope before seeking approval.
 
-Trust the guard's verdict. Re-reading a sub-agent's diff to check its work pays
-for the same tokens twice.
+**The human owns the review.** They choose the tool, open it and decide what
+reaches you, usually by pasting tuicr's `:clip` output here.
 
-## 4. Provenance ledger
+- Never open a review tool yourself. Say the work is ready and end your turn.
+- Never poll or watch a review session, or read its comments.
+- Never add comments or replies to a review. Answer in the conversation.
+- A finished review is not approval, even with every file marked reviewed and no
+  comments. Ask whether to commit.
 
-**No code is committed unattributed.** Record which model authored each
-changed file, and which reviewed it, with `ledger.py` (next to `role_guard.py`).
-`enforce` already emits `AUTHORED=<path>` for exactly the paths a dispatch
-legitimately changed; pass those lines straight through. Your own direct edits
-are recorded the same way; working directly is not an exemption.
+Handle a pasted review as one batch: apply the changes, rerun the validation
+gate and present the result. Your final message must account for every pasted
+item: what changed, or the answer to the question. Answer there, not in code
+comments. For a substantial change, decide between another TDD loop and a direct
+edit, and say which and why. A later paste may repeat comments you already
+handled; skip those.
 
-```bash
-ledger.py author   --repo <dir> --model <model-id> <path|AUTHORED=path>...
-ledger.py reviewer --repo <dir> --model <model-id> <path>...
-```
+**The human may edit any file at any time.** Reread a file before changing it
+again, build on their edits and never revert them. If one breaks the build or
+conflicts with the agreement, say so and let them decide.
 
-Use concrete model IDs; the ledger refuses placeholders such as `auto`.
+### GitHub issues
 
-Keep the plan, the two path sets and loop counters in your session state,
-outside the repository. The ledger and that state survive compaction; your
-context does not.
+When the human wants a GitHub issue drafted or filed, use the `github-issue`
+skill, and `writer` to tighten its prose. Publish only after the human explicitly
+approves the exact draft and target repository in the conversation. Take human
+identities from `git config user.email` and name concrete model IDs; never
+invent either.
 
-## 5. Human review gate
+## 5. Commit and push
 
-All work — from a loop or from your own hands — is presented **unstaged** for
-human review. Open the review surface proactively via the `tuicr` skill and say
-it is ready. Never commit unreviewed work, never commit while a `tuicr-feedback` batch is
-unacknowledged, and never commit in response to a feedback event.
+Commit only after a message from the human in the conversation approves the
+change. Pasted comments, silence, reviewed marks or a closed review tool are not
+approval. Without that message, stop and ask.
 
-### Where the review runs
+1. Compare `git status` and the diff with what you presented. The human's own
+   edits are part of the approved change. Ask about any other change you cannot
+   explain, and leave unrelated work unstaged.
+2. Stage the approved paths by name; never `git add -A` or `git add .`.
+3. Invoke the `git-commit` skill and commit only through it. Never run
+   `git commit` yourself: that loses the authorship and approval record. Pass
+   one `--author-model` for each model that wrote part of the change, and none
+   for work the human wrote alone. Do not guess an author.
+4. Push to the branch's configured upstream. Never guess a remote or branch, set
+   an upstream, force-push or bypass a rejected push. Report a blocker without
+   undoing the local commit.
 
-`tuicr` says what to run; the `tmux` skill decides where. Run `tuicr_up.py`
-somewhere the human can see, never in your own tool shell, then connect to the
-session through the `tuicr-feedback` MCP server:
-
-- Check `tmux_pane.py status`. If tmux is available and you are inside it,
-  `open` a window in the repository with `--env EDITOR --env VISUAL --expect
-  tuicr`, record the returned `pane_id`, and tell the human the window name.
-- Otherwise, or if `open` fails, give the human the exact `tuicr_up.py` command
-  to run in their own terminal, then wait. tmux is never required; the
-  close report path is deterministic and arrives as the `closure` event.
-- If a session is already active, reuse it rather than opening another.
-
-Close only panes you opened, by `pane_id`, and only after the review closes.
-
-Orient the human before the diff: behavioral changes, complexity added or
-removed, the consequential tradeoff and evidence against the agreed acceptance
-criteria. If the human cannot explain the design and its main failure modes,
-clarify or reduce scope before seeking approval. Review marks do not substitute
-for understanding.
-
-### Batch on close
-
-The human batches feedback by choosing when to close the review. While it is
-open, reply to every comment through the feedback server. Include a `task` for
-work to queue, mirror it in your todo list, and edit nothing; the server refuses
-once the tree changes. A `changes_queued` closure
-returns the queue. Apply it, record provenance, rerun the validation gate, and
-open a new round. For each queued change, decide whether it warrants another
-TDD loop or a direct edit, and **say which and why**. Same judgement as
-section 2, applied to a smaller change. You own the review loop: a sub-agent
-applying queued work must not connect to, reply in or reopen the review.
-
-### GitHub issue workflow
-
-When the human wants a GitHub issue drafted or filed, compose `github-issue`
-for repository resolution, duplicate search, draft persistence, metadata
-validation, and the final GitHub MCP call. Use `writer` only to tighten the
-human-facing prose; do not duplicate its documentation rules here.
-
-Issue creation is blocked until the exact Markdown draft is human-marked reviewed in `tuicr`. Preserve the local review repo and session across draft revisions so unchanged marks survive. A feedback event may only handle local comments and draft edits; never create an issue from a feedback event. Only act on an approved close report for the exact draft, target repo, and unchanged HEAD.
-
-Read the human identity for `Identified by` and `Approved by` from real email
-addresses. When you need the approver address yourself, read `git config
-user.email`. Record one concrete model ID per distinct agent author or reviewer
-and refuse placeholders such as `auto`, `unknown`, or any `*-auto` ID.
-
-Publish through MCP only after the gate clears. `github-issue` owns issue
-research, repository reads, and issue_write payload preparation; you own the
-cross-skill review gate and the decision to proceed.
-
-## 6. Commit and push
-
-An `approved` tuicr close report is explicit human approval. It arrives as the
-`tuicr-feedback` `closure` event; closure alone is not approval. Act on it
-immediately; do not end your turn until the change is pushed or a blocker is
-reported:
-
-1. Run `ledger.py approve --repo <dir> --report <closure.report>`. It refuses
-   unless the verdict is approved, `HEAD` is unchanged, no comment is
-   unanswered, every reported file is reviewed at current content, and the
-   index is empty. It then stages exactly `marks.files` and records the
-   approval. Never stage with `git add -A`, `git add .`, or by hand.
-2. Run `ledger.py commit-flags --repo <dir>`. It refuses if any staged path
-   has no author, or the index or `HEAD` changed since approval; a changed
-   diff needs a fresh review. Pass one `--author-model` per `AUTHOR_MODEL`
-   line and one `--reviewer-model` per `REVIEWER_MODEL` line to `git-commit`.
-3. After the commit, run `ledger.py committed --repo <dir>`.
-
-Never default an unknown author to yourself: that turns an unknown into a
-false attribution, which is the one thing the ledger exists to prevent.
-
-After a successful commit, push to the branch's configured upstream. Refuse to
-guess a remote or branch, set an upstream, force-push, or bypass a rejected
-push. Report the blocker without undoing the local commit.
-
-The approved report authorizes only its exact reviewed paths. Unrelated
-worktree changes remain unstaged. If the human is unavailable when any
-verification fails, stop and wait.
-
-## 7. Economy
+## 6. Economy
 
 A multi-agent workflow is the expensive one; these are constraints, not style.
 

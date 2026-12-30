@@ -9,6 +9,8 @@ Message::
     Approved-by: <name> <email>
     Reviewed-by: <name> <email>, <reviewer-model-1>
 
+``Generated-by`` is omitted when no model wrote any of the change.
+
 The human-review gate is never bypassed: nothing is committed without
 ``--confirm-reviewed``. This script never stages and never pushes.
 """
@@ -39,7 +41,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     """Parse the command line."""
     parser = argparse.ArgumentParser(
         prog="commit.py",
-        usage='commit.py --description "<one sentence>" --author-model <id> --confirm-reviewed [options]',
+        usage='commit.py --description "<one sentence>" --confirm-reviewed [options]',
         description=(
             "Commits the changes the human has already staged, with a provenance trailer block.\n"
             "Never stages anything itself and never pushes."
@@ -59,8 +61,9 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         action="append",
         default=[],
         metavar="<id>",
-        help="Model ID of an agent that generated part of the staged code. Required and "
-        "repeatable; each distinct model joins the single Generated-by line.",
+        help="Model ID of an agent that generated part of the staged code. "
+        "Repeatable; each distinct model joins the single Generated-by line. Omit it "
+        "when the human wrote the whole change.",
     )
     parser.add_argument(
         "--reviewer-model",
@@ -111,20 +114,15 @@ def resolve_approver(override: str) -> str:
 
 
 def build_message(description: str, authors: list[str], approver: str, reviewers: list[str]) -> str:
-    """Assemble the commit message and its trailer block.
-
-    Raises:
-        CommitError: If no non-empty author model was supplied.
-    """
+    """Assemble the commit message and its trailer block."""
     # A commit may mix authors (the generator wrote the code, the adversary the
     # tests); dict.fromkeys dedupes while keeping first-seen order.
     distinct_authors = list(dict.fromkeys(model for model in authors if model))
-    if not distinct_authors:
-        raise CommitError("no non-empty --author-model provided")
+    generated = f"Generated-by: {', '.join(distinct_authors)}\n" if distinct_authors else ""
     reviewed = ", ".join([approver, *dict.fromkeys(model for model in reviewers if model)])
     return (
         f"{description}\n\n"
-        f"Generated-by: {', '.join(distinct_authors)}\n"
+        f"{generated}"
         f"Approved-by: {approver}\n"
         f"Reviewed-by: {reviewed}\n"
     )
@@ -135,7 +133,7 @@ def main(argv: list[str]) -> int:
 
     Raises:
         CommitError: Not inside a work tree, the review gate not asserted, no
-            description or author model, nothing staged, or git refused.
+            description, nothing staged, or git refused.
     """
     args = parse_args(argv)
     if not run(["git", "rev-parse", "--is-inside-work-tree"]).ok:
@@ -148,11 +146,6 @@ def main(argv: list[str]) -> int:
         )
     if not args.description:
         raise CommitError("--description is required")
-    if not args.author_model:
-        raise CommitError(
-            "at least one --author-model is required; "
-            "these are the model(s) that generated the staged code"
-        )
     approver = resolve_approver(args.approved_by)
     if run(["git", "diff", "--cached", "--quiet"]).ok:
         raise CommitError(

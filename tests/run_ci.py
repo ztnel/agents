@@ -15,10 +15,8 @@ SKILL_LINT = REPO_ROOT / "skills" / "skill-writer" / "lib" / "skill-lint.py"
 WORKFLOW = REPO_ROOT / ".github" / "workflows" / "ci.yml"
 PLUGIN_JSON = REPO_ROOT / "plugin.json"
 MCP_JSON = REPO_ROOT / ".mcp.json"
-FEEDBACK_SERVERS = [REPO_ROOT / "skills" / "tuicr" / "lib" / "feedback_server.py"]
 
-# e2e fixtures and scenario solutions are the code under test, not the harness.
-SKIP_DIRS = {".git", "__pycache__", ".copilot-home", ".pytest_cache", "node_modules", "fixtures", "scenarios"}
+SKIP_DIRS = {".git", "__pycache__", ".copilot-home", ".pytest_cache", "node_modules"}
 
 
 def _run(argv: list[str], *, cwd: Path = REPO_ROOT) -> subprocess.CompletedProcess[str]:
@@ -100,9 +98,8 @@ def _check_manifests() -> None:
 
 
 def _check_script_locks() -> None:
-    presentation = REPO_ROOT / "skills" / "presentation" / "lib"
-    for script in [*FEEDBACK_SERVERS, presentation / "check_page.py"]:
-        _run(["uv", "lock", "--check", "--script", str(script)])
+    script = REPO_ROOT / "skills" / "presentation" / "lib" / "check_page.py"
+    _run(["uv", "lock", "--check", "--script", str(script)])
 
 
 def _compile_python() -> None:
@@ -120,16 +117,6 @@ def _run_python_tests() -> None:
         _run([PYTHON, str(path)])
 
 
-def _run_shell_tests() -> None:
-    files = sorted((REPO_ROOT / "skills" / "tuicr" / "tests").glob("test-*.sh"))
-    if not files:
-        raise SystemExit("no tuicr shell tests found")
-    for index, path in enumerate(files, start=1):
-        rel = path.relative_to(REPO_ROOT)
-        print(f"[{index}/{len(files)}] bash {rel}")
-        _run(["bash", str(path)])
-
-
 def _git_diff_check() -> None:
     _run(["git", "diff", "--check"], cwd=REPO_ROOT)
 
@@ -141,7 +128,6 @@ def main() -> int:
     _check_manifests()
     _check_script_locks()
     _run_python_tests()
-    _run_shell_tests()
     _run([PYTHON, str(SKILL_LINT), str(REPO_ROOT / "skills" / "github-issue"), "--strict"])
     _run([PYTHON, str(SKILL_LINT), str(REPO_ROOT / "skills")])
     _git_diff_check()

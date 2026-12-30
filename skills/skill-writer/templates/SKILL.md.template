@@ -12,7 +12,7 @@ Entry points live next to this file. Resolve them as
 `~/.agents/skills/SKILL_NAME/lib/<entry>.py`.
 
 Python is the only source language for skill scripts — no shell. Shared primitives
-(process spawning, output, paths, git, tmux, tuicr) come from the shared
+(process spawning, output, paths, git) come from the shared
 `~/.agents/skills/_lib/skillkit` package; read `_lib/README.md` before adding one.
 
 ## Quick start

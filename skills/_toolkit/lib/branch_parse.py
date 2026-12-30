@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Validate and parse a feature branch name against the platform profile.
 
-Everything downstream keys off the parsed branch — the ticket id names the tmux
-session and the review scope, the slug names the worktree, the ticket URL heads
+Everything downstream keys off the parsed branch — the ticket id names the
+review scope, the slug names the worktree, the ticket URL heads
 the PR body — so the parse happens once, up front, and fails loudly.
 
 Unlike a hard-coded parser, the accepted shape comes entirely from the
@@ -13,8 +13,7 @@ regex. The emitted keys are vendor-neutral (``TICKET_ID``, not ``JIRA_ID``).
 Emits ``KEY=VALUE``: ``BRANCH``, ``PREFIX``, ``TICKET_ID``, ``TICKET_URL``,
 ``SLUG``, ``SCOPE``, ``WORKTREE_SUFFIX``.
 
-``SCOPE`` is the compact label used for tmux windows and
-``review_cycles.scope``; it is the ticket id.
+``SCOPE`` is a compact label for the work; it is the ticket id.
 
 Exit codes:
     2   Usage error (no branch given).
