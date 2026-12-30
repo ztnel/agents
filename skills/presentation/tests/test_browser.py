@@ -104,6 +104,12 @@ class BrowserTest(unittest.TestCase):
         self.widget = self.page.frame_locator(".u-widget iframe")
         self.widget.locator("#position").wait_for()
 
+    def test_print_keeps_figure_background(self):
+        self.page.emulate_media(media="print")
+        figure = self.page.locator(".u-widget")
+        self.assertEqual(figure.evaluate("(node) => getComputedStyle(node).backgroundColor"),
+                         "rgb(22, 27, 34)")
+
     def test_native_print_works_offline_without_closing_the_session(self):
         for browser in (self.browser, self.webkit):
             context = browser.new_context(viewport={"width": 1200, "height": 900})
