@@ -35,8 +35,9 @@ flowchart LR
 
     subgraph surfaces["Native review surfaces"]
         presentation_ui["Presentation HTTP app"]
-        pdf_renderer["Local Playwright / Chromium<br/>Snapshot renderer / figure check"]
-        presentation_exports["PDF + raw Markdown<br/>Same destination"]
+        pdf_renderer["Local Playwright / Chromium<br/>Figure check"]
+        browser_print["Native browser print"]
+        presentation_exports["PDF via print dialog"]
         tuicr_ui["tuicr CLI / TUI"]
         external_mmdr["External mmdr MCP / viewer"]
     end
@@ -51,8 +52,8 @@ flowchart LR
     agent_developer -->|"Where tuicr runs"| skill_tmux
     agent_demystifier --> skill_presentation
     skill_presentation --> presentation_ui
-    presentation_ui -->|"Frozen SVG / canvas images<br/>Inert widget DOM"| pdf_renderer
-    pdf_renderer --> presentation_exports
+    presentation_ui -->|"Online or offline"| browser_print
+    browser_print --> presentation_exports
     skill_presentation -->|"open / check: audit + screenshots"| pdf_renderer
     skill_tuicr --> tuicr_ui
     skill_github_issue --> mcp_github
@@ -70,7 +71,7 @@ flowchart LR
     class agent_developer,agent_demystifier contract
     class skill_presentation,skill_tuicr,skill_writer,skill_github_issue,skill_git_commit,skill_agents_md,skill_skill_writer,skill_git_worktree,skill_tmux,mcp_tuicr_feedback,mcp_presentation_feedback capability
     class kit_feedback executable
-    class mcp_github,presentation_ui,pdf_renderer,presentation_exports,tuicr_ui,external_mmdr external
+    class mcp_github,presentation_ui,pdf_renderer,browser_print,presentation_exports,tuicr_ui,external_mmdr external
 ```
 
 mmdr keeps its own native MCP server in its repository; adopting the shared contract there is a follow-up.
@@ -136,8 +137,8 @@ flowchart LR
 | Native feedback semantics | mmdr uses message parents; presentation uses thread tails; tuicr infers answers by anchor/time. Connectors preserve these differences and expose the native `comment_type` hint. |
 | Presentation lifecycle | `open` checks the figures, opens the tab and returns pending comments in one call. Demystifier opens and returns; the human wakes it for comments. Developer may request a live loop. These are prose workflows, not idle-agent wake machinery. |
 | Presentation presence | An active native wait or renewable MCP wait lease makes the dot green. Tool completion clears the lease; crashes expire within three seconds. No ten-minute inferred working state and no visibility into unrelated client tools. |
-| Presentation authorship | The server credits each document revision to the model that last identified itself through `open`, `wait` or `reply`, and shows the names in the page header, on every PDF page and in a trailing comment of the saved Markdown. Model ids are self-declared, not verified. |
-| Presentation export | The viewing browser freezes SVG geometry and rasterizes SVG/canvas there, preserving its fonts, zoom and animation state; sandboxed widgets send snapshots through `postMessage`. Local Playwright/Chromium renders the inert widget DOM and builds the PDF with scripts and network disabled, then the server writes it alongside the displayed raw Markdown. Existing destinations require confirmation. |
+| Presentation authorship | The server credits each document revision to the model that last identified itself through `open`, `wait` or `reply`, and shows the names in the page header and printed pages. Model ids are self-declared, not verified. |
+| Presentation export | `:w` opens the native browser print dialog online or offline; the human chooses Save as PDF and enables background graphics. No companion Markdown is saved. `:wq` leaves the session open because browsers cannot report whether printing was canceled. |
 | Document clipboard | `yy`, `yap`, `yiw` and visual `y` copy rendered sentence, paragraph, word or selected text through the browser clipboard API. They do not send clipboard contents to the server or agent. Comment-editor `yy` remains line-based. |
 | Scene engine | A `scene` fence holds a declarative JavaScript object. `scene.js`, `glyphs.js` and `schematic.js` run in the widget sandbox and own layout, routing, symbols, motion, charts, controls and steps; invalid specs name the path and fix on the page. Circuits are drawn as schematics on a grid: loose ends and shorts are rejected on the page, and the figure check reports currents that break Kirchhoff's current law or a transformer's turns ratio. Preferring scenes over hand-written SVG is a prose policy. |
 | Mermaid diagrams | A `mermaid` fence is drawn by the vendored Mermaid 13.0.0 in the same widget sandbox, without network access, in the page's theme. The figure check reports syntax errors with their document line. Each diagram is one comment target; per-part feedback belongs to the separate mmdr app. Choosing Mermaid for static structure and scenes for change is a prose policy. |

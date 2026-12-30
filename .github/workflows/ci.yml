@@ -45,10 +45,10 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Install Chromium and WebKit for presentation snapshot tests
+      - name: Install Chromium and WebKit for presentation browser tests
         run: uv run --with playwright==1.66.1 python -m playwright install --with-deps chromium webkit
 
-      - name: Test presentation client and real-browser exports
+      - name: Test presentation client and real-browser behavior
         run: |
           node --test skills/presentation/tests/test_app.mjs skills/presentation/tests/test_schematic.mjs
           uv run --script skills/presentation/tests/test_browser.py

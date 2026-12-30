@@ -7,7 +7,6 @@
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
   <script src="/highlight.min.js"></script>
-  <script src="/snapshot.js"></script>
   <script type="module" src="/app.js"></script>
 </head>
 <body>
@@ -28,7 +27,7 @@
       <p id="empty" class="hint">No comments yet.</p>
     </aside>
   </main>
-  <div id="busy" role="status" aria-live="polite" hidden><div class="busy-card"><span class="spinner"></span><div><div class="busy-title">Saving PDF + Markdown</div><div class="busy-sub">Capturing the current diagrams and controls</div></div></div></div>
+  <div id="print-authors" class="authored" hidden></div>
   <form id="composer" hidden>
     <div id="composer-target" class="byline"></div>
     <textarea id="composer-input" maxlength="8000" placeholder="Ask, challenge or clarify…" aria-label="Comment"></textarea>
@@ -44,16 +43,6 @@
     <span id="position"></span>
     <button id="help-button" type="button">? help</button>
   </footer>
-  <dialog id="save-dialog" aria-labelledby="save-title">
-    <form id="save-form">
-      <h2 id="save-title">Save PDF + Markdown</h2>
-      <label for="save-path">PDF destination</label>
-      <input id="save-path" required autocomplete="off" spellcheck="false">
-      <p class="hint">Both files share this folder and filename. Diagrams capture their displayed state.</p>
-      <p id="save-error" role="alert" hidden></p>
-      <div class="save-actions"><button id="save-cancel" type="button">Cancel</button><button type="submit">Save both</button></div>
-    </form>
-  </dialog>
   <dialog id="source-inspector" aria-labelledby="source-inspector-title">
     <div class="panel-heading"><h2 id="source-inspector-title">Sources</h2><button id="source-inspector-close" type="button" aria-label="Close source inspector">×</button></div>
     <div id="source-inspector-body"></div>
@@ -81,7 +70,7 @@
       <dt>i a A · x · p · u</dt><dd>Comment NORMAL: insert before cursor, after cursor, at line end · delete character or selection · paste clipboard once after cursor (replacing a selection) · undo. Each Insert-mode session is one undo step.</dd>
       <dt>h j k l · w b e · 0 ^ $ · gg G</dt><dd>Comment NORMAL: navigate characters and logical lines · words · line edges · top/bottom. Counts repeat motions.</dd>
       <dt>v V · viw vip · y · yy · yiw yip</dt><dd>Comment NORMAL: select characters/lines · word/paragraph · yank selection · yank line · yank word/paragraph to the clipboard. Esc clears a selection or closes the conversation, keeping the draft; Tab returns to the page.</dd>
-      <dt>:w · :q · :wq · :e · :N</dt><dd>Save a PDF snapshot and raw Markdown together · end the session and close the tab if the browser allows · save then close · reload the page · go to source line N.</dd>
+      <dt>:w · :q · :wq · :e · :N</dt><dd>Open the print dialog; choose Save as PDF and enable background graphics · end the session · print, then use :q to close · reload · go to source line N.</dd>
       <dt>Click · Shift+click</dt><dd>Move the cursor and open the conversation on highlighted text · extend a character selection.</dd>
       <dt>Enter · Esc</dt><dd>On an interactive widget: use its controls; return to the document. Comments include the widget's current values.</dd>
       <dt>:split · :inline</dt><dd>Experimental: put text and figures side by side, with the figure pinned while you read · return to one column.</dd>

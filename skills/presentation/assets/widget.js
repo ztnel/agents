@@ -40,7 +40,7 @@
   addEventListener("load", size);
   addEventListener("input", report);
   addEventListener("change", report);
-  addEventListener("message", async (event) => {
+  addEventListener("message", (event) => {
     const data = event.data;
     if (event.source !== parent || !data?.demystify) return;
     if (data.type === "layout") {
@@ -54,13 +54,6 @@
       const items = controls();
       (data.last ? items.at(-1) : items[0])?.focus();
       return;
-    }
-    if (data.type !== "snapshot") return;
-    try {
-      const snapshot = await window.presentationSnapshot(document.body);
-      post({ type: "snapshot", request: data.request, snapshot });
-    } catch (error) {
-      post({ type: "snapshot-error", request: data.request, error: error.message });
     }
   });
   // Esc hands the keyboard back to the page's Vim keys.

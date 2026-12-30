@@ -15,9 +15,6 @@ import re
 import select
 import secrets
 import socket
-import subprocess
-import sys
-import tempfile
 import threading
 import time
 import uuid
@@ -28,18 +25,14 @@ from urllib.parse import parse_qs, urlsplit
 
 import document
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "_lib"))
-from skillkit import proc
-
 ASSETS = Path(__file__).resolve().parents[1] / "assets"
 STATIC = {"/app.js": "text/javascript", "/style.css": "text/css", "/favicon.svg": "image/svg+xml",
           "/highlight.min.js": "text/javascript",
-          "/widget.js": "text/javascript", "/widget.css": "text/css", "/snapshot.js": "text/javascript",
+          "/widget.js": "text/javascript", "/widget.css": "text/css",
           "/glyphs.js": "text/javascript", "/schematic.js": "text/javascript",
           "/scene.js": "text/javascript",
           "/mermaid.min.js": "text/javascript", "/mermaid-view.js": "text/javascript"}
 MAX_BODY = 256 * 1024
-MAX_EXPORT = 16 * 1024 * 1024
 MAX_MESSAGE = 8000
 MAX_EXCERPT = 2000
 MAX_STATE = 2000
@@ -54,7 +47,7 @@ CSP = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline';
 WIDGET_CSP = ("default-src 'none'; script-src {o} 'unsafe-inline'; style-src {o} 'unsafe-inline'; "
               "img-src data: blob:; frame-ancestors {o}; base-uri 'none'; form-action 'none'; sandbox allow-scripts")
 WIDGET_PAGE = ('<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="/widget.css">'
-               '<script src="/snapshot.js"></script><script src="/widget.js"></script>'
+               '<script src="/widget.js"></script>'
                '<script src="/glyphs.js"></script><script src="/schematic.js"></script>'
                '<script src="/scene.js"></script></head><body>\n{body}\n</body></html>')
 
@@ -338,7 +331,6 @@ class Session:
         return {
             "version": self.version, "doc": str(self.doc), "title": self.rendered.title or self.doc.stem,
             "source": self.source, "authors": self.authors,
-            "export_path": str(Path.home() / "Downloads" / self.doc.with_suffix(".pdf").name),
             "html": self.rendered.html, "units": [u.as_dict() for u in self.rendered.units],
             "threads": [{**t, "messages": [{**m, "html": document.message_html(m["content"])} for m in t["messages"]]}
                         for t in self.threads],
@@ -367,54 +359,6 @@ class Session:
             self._save()
             self._bump()
 
-    def export(self, body: dict) -> dict:
-        target = Path(_text(body.get("path"), "path")).expanduser()
-        if not target.is_absolute() or target.suffix.lower() != ".pdf":
-            raise RequestError("choose an absolute PDF path")
-        if not target.parent.is_dir():
-            raise RequestError("the destination folder does not exist")
-        markdown = target.with_suffix(".md")
-        if any(path.is_symlink() or path.is_dir() for path in (target, markdown)):
-            raise RequestError("the destination must be regular files, not folders or symlinks")
-        if markdown.resolve() == self.doc.resolve():
-            raise RequestError("choose a destination separate from the live Markdown document")
-        if any(path.exists() for path in (target, markdown)) and body.get("overwrite") is not True:
-            return {"exists": True, "pdf": str(target), "markdown": str(markdown)}
-        if not isinstance(body.get("source"), str) or not isinstance(body.get("html"), str):
-            raise RequestError("export needs the displayed Markdown and HTML snapshot")
-        snapshots = body.get("snapshots")
-        if not isinstance(snapshots, list) or len(snapshots) > 100:
-            raise RequestError("export needs at most 100 diagram or widget snapshots")
-        for item in snapshots:
-            if (not isinstance(item, dict) or not isinstance(item.get("html"), str)
-                    or not isinstance(item.get("id"), str)
-                    or not item["id"].isalnum()
-                    or not all(isinstance(item.get(key), (int, float))
-                               and 0 < item[key] <= limit for key, limit in (("width", 4096), ("height", 12000)))):
-                raise RequestError("invalid diagram or widget snapshot")
-        payload = {"html": body["html"], "snapshots": snapshots, "authors": self.authors,
-                   "css": (ASSETS / "style.css").read_text()}
-        try:
-            result = proc.run_bytes(
-                ["uv", "run", "--script", str(Path(__file__).with_name("export_pdf.py"))],
-                input_bytes=json.dumps(payload).encode(), timeout=120,
-            )
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            raise RequestError(f"cannot run the local PDF renderer: {exc}") from exc
-        if not result.ok or not result.stdout.startswith(b"%PDF-"):
-            raise RequestError(result.stderr.decode(errors="replace")[-4000:] or "PDF renderer failed")
-        staged = []
-        try:
-            for path, data in ((target, result.stdout), (markdown, document.sign(body["source"], self.authors).encode("utf-8"))):
-                with tempfile.NamedTemporaryFile(dir=target.parent, prefix=".presentation-", delete=False) as out:
-                    staged.append((Path(out.name), path))
-                    out.write(data)
-            for temporary, path in staged:
-                temporary.replace(path)
-        finally:
-            for temporary, _ in staged:
-                temporary.unlink(missing_ok=True)
-        return {"pdf": str(target), "markdown": str(markdown)}
 
 
 class Server(ThreadingHTTPServer):
@@ -549,7 +493,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         session = self.server.session
         try:
-            body = self._body(MAX_EXPORT if route == "/api/export" else MAX_BODY)
+            body = self._body()
             if route == "/api/comment":
                 self._json(200, session.post(body, "human"))
             elif route == "/agent/post":
@@ -559,8 +503,6 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, session.claim(_text(body.get("model"), "model")))
             elif route == "/agent/presence":
                 self._json(200, session.presence(body))
-            elif route == "/api/export":
-                self._json(200, session.export(body))
             elif route in ("/api/close", "/agent/close"):
                 session.close()
                 self.server.shutdown_soon()

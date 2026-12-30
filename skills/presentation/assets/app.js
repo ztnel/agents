@@ -69,7 +69,7 @@ async function poll() {
       else { showError(state?.error || ""); renderAgent(); }
     } catch (exc) {
       reachable = false;
-      showError(token ? "Server offline · page remains readable. Reopen the session to save."
+      showError(token ? "Server offline · the page remains readable and can be printed."
         : "Missing session token: open the URL printed by presentation.py open.");
       renderAgent();
       renderStatus();
@@ -338,6 +338,8 @@ function apply(next) {
   $("title").textContent = next.title || "presentation";
   $("authors").hidden = !next.authors?.length;
   $("authors").textContent = next.authors?.length ? `authored by ${next.authors.join(", ")}` : "";
+  $("print-authors").hidden = !next.authors?.length;
+  $("print-authors").textContent = $("authors").textContent;
   showError(next.error);
   renderAgent();
   decorate();
@@ -1049,111 +1051,19 @@ async function closeSession() {
   }
 }
 
-let exporting = null;
-let finishExport = null;
-let saving = false;
-
-function widgetSnapshot(frame) {
-  return new Promise((resolve, reject) => {
-    const request = crypto.randomUUID();
-    const timer = setTimeout(() => finish(new Error("Widget snapshot timed out. Wait for it to load, then save again.")), 5000);
-    function finish(error, snapshot) {
-      clearTimeout(timer);
-      window.removeEventListener("message", receive);
-      if (error) reject(error); else resolve(snapshot);
-    }
-    function receive(event) {
-      const data = event.data;
-      if (event.source !== frame.contentWindow || !data?.demystify || data.request !== request) return;
-      if (data.type === "snapshot") finish(null, data.snapshot);
-      else if (data.type === "snapshot-error") finish(new Error(data.error));
-    }
-    window.addEventListener("message", receive);
-    frame.contentWindow.postMessage({ demystify: true, type: "snapshot", request }, "*");
-  });
+function printDocument() {
+  if (!state) { say("No presentation is loaded", true); return; }
+  say("Choose Save as PDF in the print dialog");
+  window.print();
 }
-
-async function captureExport() {
-  const source = state.source;
-  const clone = doc.cloneNode(true);
-  clone.querySelector("#marks")?.remove();
-  clone.querySelectorAll(".diagram-controls, .diagram-placeholder").forEach((node) => node.remove());
-  clone.querySelectorAll(".expanded-diagram").forEach((node) => {
-    node.classList.remove("expanded-diagram");
-    for (const attr of ["popover", "role", "aria-label", "aria-modal"]) node.removeAttribute(attr);
-  });
-  clone.querySelectorAll("[inert]").forEach((node) => node.removeAttribute("inert"));
-  clone.querySelectorAll(".cursor, .visual, .element, .has-thread, .pending, .focus-thread")
-    .forEach((node) => node.classList.remove("cursor", "visual", "element", "has-thread", "pending", "focus-thread", "no-char"));
-  const originals = [...doc.querySelectorAll(".u-diagram > svg, .u-widget iframe")];
-  const copies = [...clone.querySelectorAll(".u-diagram > svg, .u-widget iframe")];
-  const pending = originals.map((node) => node.tagName === "IFRAME"
-    ? widgetSnapshot(node) : Promise.resolve(window.presentationSnapshot(node)));
-  const snapshots = await Promise.all(pending);
-  snapshots.forEach((snapshot, index) => {
-    snapshot.id = String(index);
-    const image = el("img", "snapshot-image");
-    image.setAttribute("src", `presentation-snapshot:${index}`);
-    image.setAttribute("alt", originals[index].closest("figure").textContent.trim() || "Current diagram state");
-    copies[index].replaceWith(image);
-  });
-  return { source, html: clone.innerHTML, snapshots };
-}
-
-function exportPdf() {
-  if (exporting) return exporting;
-  if (!reachable || !state) { say("Reopen the presentation server before saving", true); return Promise.resolve(false); }
-  $("save-path").value = localStorage.getItem("presentation-export-path:" + state.doc) || state.export_path;
-  $("save-error").hidden = true;
-  $("save-dialog").showModal();
-  $("save-path").focus();
-  exporting = new Promise((resolve) => { finishExport = resolve; });
-  return exporting;
-}
-
-function endExport(saved) {
-  $("save-dialog").close();
-  finishExport?.(saved);
-  exporting = finishExport = null;
-}
-
-$("save-cancel").onclick = () => { if (!saving) endExport(false); };
-$("save-dialog").addEventListener("cancel", (event) => {
-  event.preventDefault();
-  if (!saving) endExport(false);
-});
-$("save-form").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  if (saving) return;
-  saving = true;
-  $("save-error").hidden = true;
-  $("busy").hidden = false;
-  try {
-    const body = { ...await captureExport(), path: $("save-path").value };
-    let result = await api("/api/export", body);
-    if (result.exists) {
-      if (!window.confirm(`Replace these files?\n${result.pdf}\n${result.markdown}`)) return;
-      result = await api("/api/export", { ...body, overwrite: true });
-    }
-    localStorage.setItem("presentation-export-path:" + state.doc, result.pdf);
-    say(`Saved ${result.pdf} + ${result.markdown}`);
-    endExport(true);
-  } catch (exc) {
-    $("save-error").textContent = exc.message;
-    $("save-error").hidden = false;
-  } finally {
-    saving = false;
-    $("busy").hidden = true;
-  }
-});
 
 function command(text) {
   const cmd = text.trim();
   if (/^\d+$/.test(cmd)) { endVisual(); moveTo(indexForLine(Number(cmd)), 0); return; }
-  if (cmd === "w") exportPdf();
+  if (cmd === "w") printDocument();
   else if (cmd === "e" || cmd === "e!" || cmd === "edit") reloadPage();
   else if (cmd === "q" || cmd === "q!") closeSession();
-  else if (cmd === "wq" || cmd === "x") exportPdf().then((saved) => { if (saved) closeSession(); });
+  else if (cmd === "wq" || cmd === "x") { printDocument(); say("Use :q to close after printing"); }
   else if (cmd === "toc") setToc(!tocOpen);
   else if (cmd === "split" || cmd === "inline") setSplit(cmd === "split");
   else if (cmd === "noh" || cmd === "nohlsearch") { runSearch(""); say(""); }
@@ -1682,7 +1592,6 @@ function editorKey(event) {
 }
 
 document.addEventListener("keydown", (event) => {
-  if ($("save-dialog").open) return;
   if (event.target.closest?.(".diagram-controls") &&
       (["Enter", " "].includes(event.key) || (event.key === "Tab" && !expandedDiagram))) return;
   if ($("source-inspector").open) {
@@ -1693,11 +1602,6 @@ document.addEventListener("keydown", (event) => {
       event.preventDefault();
       $("source-inspector-body").scrollBy({ top: event.key === "j" ? 48 : -48 });
     }
-    return;
-  }
-  if (!$("busy").hidden) {
-    event.preventDefault();
-    if (event.key === "Escape") $("busy").dismiss?.();
     return;
   }
   if ($("help").open) {

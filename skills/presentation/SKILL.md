@@ -183,12 +183,10 @@ screenshot paths. Fix the messages, look at the screenshots, and repeat until
 
 ## Gotchas
 
-- **Save.** `:w` opens an app dialog for an absolute PDF path and saves matching
-  `.pdf` and `.md` files there. Existing files require confirmation. Export
-  freezes displayed SVG, canvas and widget controls before rendering locally;
-  animation scripts are never replayed. Canceling or failing `:wq` leaves the
-  session open. Saving needs the server and `uv`; install Chromium once with
-  `uv run --script $SKILL_DIR/lib/export_pdf.py --install`.
+- **Print.** `:w` opens the browser print dialog, even offline. Choose Save as
+  PDF and enable background graphics. `:wq` also prints but leaves the session
+  open because browsers cannot report whether printing was canceled; use `:q`
+  afterwards. Figure checking still needs Playwright Chromium.
 
 - **Copy.** On the document, `yy` copies the current sentence, `yap` the paragraph,
   `yiw` the inner word, and `y` a visual selection to the system clipboard.
@@ -199,9 +197,8 @@ screenshot paths. Fix the messages, look at the screenshots, and repeat until
   authored widgets. Use `open --restart` to update an existing tab's assets.
 
 - `--model` must be your real model id. It names you in replies and in the
-  authorship watermark on the page, the PDF and the saved Markdown; `open` credits
-  you with changes made since the last agent call. Never write or edit the final
-  `[//]: # (authors: …)` line yourself.
+  authorship watermark on the page and printed PDF; `open` credits you with
+  changes made since the last agent call.
 - `wait` returns pending comments until each thread has an agent reply, so a
   second `wait` without replying returns the same feedback immediately.
 - The browser URL contains the session token. Keep it local.

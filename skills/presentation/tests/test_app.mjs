@@ -136,15 +136,14 @@ test("the agent indicator drops stale working and unreachable presence", () => {
   assert.equal(run('$("agent-dot").className'), "dot offline");
 });
 
-test("wq does not close the session after a canceled or failed save", async () => {
+test("w and wq open native printing without closing the session", () => {
   const { run } = client();
-  run(`let closes = 0; closeSession = () => {closes++;};
-    exportPdf = () => Promise.resolve(false); command("wq");`);
-  await new Promise(setImmediate);
+  run(`let closes = 0, prints = 0; closeSession = () => {closes++;};
+    window = {print: () => {prints++;}}; reachable = false;
+    command("w"); command("wq");`);
+  assert.equal(run("prints"), 2);
   assert.equal(run("closes"), 0);
-  run(`exportPdf = () => Promise.resolve(true); command("wq");`);
-  await new Promise(setImmediate);
-  assert.equal(run("closes"), 1);
+  assert.equal(run('$("message").textContent'), "Use :q to close after printing");
 });
 
 test("Escape keeps the draft open in Normal mode; motions and i use its caret", () => {
