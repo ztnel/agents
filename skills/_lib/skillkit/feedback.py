@@ -11,9 +11,9 @@ supplies everything else so every frontend behaves identically:
 * :func:`create_server`, which registers the common tools.
 
 A review's monitor polls its surface only until the surface reports closure;
-afterwards the review answers from the inbox. Every reply carries a verdict;
-on a frontend with a queue scope, ``accepted`` work is queued in
-:mod:`skillkit.workqueue` and the work tree must stay unchanged until closure.
+afterwards the review answers from the inbox. On a frontend with a queue scope,
+an optional task is queued in :mod:`skillkit.workqueue` and the work tree must
+stay unchanged until closure.
 No wake injection or approval lives here. Closure never implies approval;
 frontends report their own close detail. Requires ``mcp`` (see
 ``_lib/pyproject.toml``); the rest of skillkit stays stdlib-only.
@@ -39,8 +39,6 @@ BATCH_LIMIT = 50
 POLL_SECONDS = 1.0
 #: Longest single wait; MCP clients abort requests at 180 s, so stay well below.
 WAIT_LIMIT = 150
-
-Verdict = Literal["accepted", "declined"]
 
 class Message(BaseModel):
     id: str
@@ -97,9 +95,8 @@ class Connector(Protocol):
 #: Told to the agent on connect: the human's surface is only heard through this loop.
 NEXT_STEP = (
     "Loop on wait_for_feedback until closure: reply to every message, then "
-    "acknowledge_feedback. For change requests use verdict accepted (with a "
-    "one-line task) or declined; answer questions and remarks without a verdict. "
-    "Do not collect review decisions elsewhere while messages are pending."
+    "acknowledge_feedback. Do not collect review decisions elsewhere while "
+    "messages are pending."
 )
 
 
@@ -395,17 +392,17 @@ class Reviews:
 
     async def reply(
         self, review_id: str, message_id: str, message_version: str,
-        content: str, author: str, verdict: Verdict | None = None,
-        task: str | None = None,
+        content: str, author: str, task: str | None = None,
     ) -> dict:
         if not content.strip() or len(content) > 1500 or not author.strip():
             raise ValueError("reply requires 1-1500 characters and an explicit author")
-        if verdict not in (None, "accepted", "declined"):
-            raise ValueError("verdict must be accepted, declined or omitted")
         task = (task or "").strip()
-        if (verdict == "accepted") != bool(task) or len(task) > 300:
-            raise ValueError("accepted needs a task of 1-300 characters; other replies take none")
+        if len(task) > 300:
+            raise ValueError("task must be at most 300 characters")
         connector = self.require(review_id)
+        key = getattr(connector, "queue_scope", None)
+        if task and not key:
+            raise ValueError("this review does not support queued tasks")
         if review_id in self.finished:
             raise ValueError("review is closed")
         await self.unchanged(review_id, connector)
@@ -417,12 +414,9 @@ class Reviews:
             raise ValueError("message is not pending in this review; reread before replying")
         if target.version != message_version:
             raise ValueError("message changed; reread before replying")
-        key = getattr(connector, "queue_scope", None)
-        label = "Queued" if key and task else verdict.capitalize() if verdict else ""
-        head = (f"**{label}**" + (f" — {task}" if task else "") + "\n\n") if label else ""
         self.inbox.answer(review_id, target.id)
         try:
-            delivered = await connector.reply(target, f"{head}{content}", author)
+            delivered = await connector.reply(target, content, author)
         except BaseException:
             self.inbox.answer(review_id, target.id, answered=False)
             raise
@@ -463,19 +457,14 @@ def create_server(name: str, instructions: str, reviews: Reviews) -> FastMCP:
     @server.tool()
     async def reply(
         review_id: str, message_id: str, message_version: str,
-        content: str, author: str, verdict: Verdict | None = None,
-        task: str | None = None,
+        content: str, author: str, task: str | None = None,
     ) -> dict[str, Any]:
-        """Reply at the original native anchor.
+        """Reply at the original native anchor, optionally queueing a task.
 
-        accepted: you will make the change; give a one-line task. Where the
-        connect result says work waits for closure, the task is queued and
-        returned with the closure event. declined: a requested change you
-        will not make; say why. Omit verdict for questions or remarks that
-        request no change.
+        Tasks are supported only by reviews that batch work until closure.
         """
         return await reviews.reply(
-            review_id, message_id, message_version, content, author, verdict, task)
+            review_id, message_id, message_version, content, author, task)
 
     @server.tool()
     async def wait_for_feedback(

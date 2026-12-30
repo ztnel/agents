@@ -51,7 +51,7 @@ async def call(session: ClientSession, tool: str, **arguments) -> dict:
     return result.structuredContent or json.loads(result.content[0].text)
 
 
-async def review(session: ClientSession, review_id: str, verdict: str | None) -> dict | None:
+async def review(session: ClientSession, review_id: str, queue_work: bool) -> dict | None:
     """Reply to every message until closure; return the closure."""
     while True:
         feedback = await call(session, "wait_for_feedback", review_id=review_id, author=MODEL, timeout_seconds=30)
@@ -65,12 +65,10 @@ async def review(session: ClientSession, review_id: str, verdict: str | None) ->
             if event["kind"] == "message":
                 message = event["message"]
                 print(f"message: {message['content']!r}", flush=True)
-                extra = {"task": message["content"][:120]} if verdict == "accepted" else {}
-                if verdict:
-                    extra["verdict"] = verdict
+                extra = {"task": message["content"][:120]} if queue_work else {}
                 await call(session, "reply", review_id=review_id, message_id=message["id"],
                            message_version=message["version"], author=MODEL,
-                           content=f"Scripted {verdict or 'response'}.", **extra)
+                           content="Scripted response.", **extra)
             elif event["kind"] == "closure":
                 closure = event.get("closure") or {}
         await call(session, "acknowledge_feedback", review_id=review_id, batch_id=batch["id"])
@@ -89,7 +87,7 @@ async def main(args: argparse.Namespace) -> None:
     run(sys.executable, SKILLS / "presentation/lib/presentation.py", "open", brief, "--model", MODEL, cwd=repo)
     async with server("presentation") as session:
         connected = await call(session, "connect_review", doc=str(brief))
-        await review(session, connected["review_id"], None)
+        await review(session, connected["review_id"], False)
 
     closure: dict | None = None
     for round_dir in scenario["fake"]["rounds"]:
@@ -103,7 +101,7 @@ async def main(args: argparse.Namespace) -> None:
             "--env", "VISUAL", "--expect", "tuicr", "--", SKILLS / "tuicr/lib/tuicr_up.py", repo, cwd=repo)
         async with server("tuicr") as session:
             connected = await call(session, "connect_review", repo=str(repo))
-            closure = await review(session, connected["review_id"], "accepted")
+            closure = await review(session, connected["review_id"], True)
         if closure.get("verdict") == "approved":
             break
     if not closure or closure.get("verdict") != "approved":

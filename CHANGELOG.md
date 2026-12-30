@@ -6,6 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 - `:w` opens the browser's print dialog, also when the server is offline.
+- Agent replies are posted exactly as written, without “Accepted”, “Declined” or “Queued” prefixes. An optional task still queues work.
 - Scene charts redraw fewer points, so heavy pages animate more smoothly.
 
 ### Fixed

@@ -15,7 +15,7 @@ LIB = Path(__file__).resolve().parents[1] / "lib"
 sys.path[:0] = [str(LIB), str(Path(__file__).resolve().parents[2] / "_lib")]
 import feedback_server  # noqa: E402
 import tuicr_up  # noqa: E402
-from skillkit import paths  # noqa: E402
+from skillkit import paths, workqueue  # noqa: E402
 from skillkit.feedback_conformance import Conformance  # noqa: E402
 
 
@@ -85,6 +85,35 @@ class TuicrConformanceTest(Isolated, Conformance, unittest.IsolatedAsyncioTestCa
                 author="test-agent",
             )
         await super().drain(client, review_id)
+
+    async def test_reply_text_and_queued_task_reach_native_review(self):
+        reviews, connected = await self.start_server()
+        try:
+            async with connected as client:
+                opened = await self.call(client, "connect_review", **self.connect_arguments)
+                review_id = opened["review_id"]
+                await self.drain(client, review_id)
+                await self.human_comment("Please fix this")
+                current = await self.call(client, "read_review", review_id=review_id)
+                target = current["pending"][0]
+                await self.call(
+                    client, "reply", review_id=review_id, message_id=target["id"],
+                    message_version=target["version"], content="I'll take care of it.",
+                    author="test-agent", task="Fix this",
+                )
+                comments = json.loads(self.tuicr("comments", "--session", self.slug, "--repo", self.root))
+                self.assertIn("I'll take care of it.", [item["content"] for item in comments])
+                queue = workqueue.pending(
+                    self.root / "inbox.sqlite3", workqueue.scope(str(self.root), self.slug))
+                self.assertEqual(queue, [{"message_id": target["id"], "task": "Fix this"}])
+                with patch.dict(os.environ, {"FEEDBACK_INBOX": str(self.root / "inbox.sqlite3")}):
+                    await self.close_natively()
+                await self.drain(client, review_id)
+                closed = await self.call(client, "read_review", review_id=review_id)
+                self.assertEqual(closed["closure"]["verdict"], "changes_queued")
+                self.assertEqual(closed["closure"]["queued"], queue)
+        finally:
+            await reviews.close()
 
 
     async def test_close_wipes_settled_comments_natively(self):

@@ -223,13 +223,13 @@ class ReviewsTest(unittest.IsolatedAsyncioTestCase):
             await reviews.reply(review_id, "human", "old", "Answer", "agent")
         with self.assertRaisesRegex(ValueError, "not pending"):
             await reviews.reply(review_id, "other", target.version, "Answer", "agent")
-        with self.assertRaisesRegex(ValueError, "verdict"):
-            await reviews.reply(review_id, "human", target.version, "Answer", "agent", "answered")
+        with self.assertRaisesRegex(ValueError, "does not support queued tasks"):
+            await reviews.reply(review_id, "human", target.version, "Answer", "agent", task="Fix it")
         connector.current = review(closed=True)
         with self.assertRaisesRegex(ValueError, "closed"):
             await reviews.reply(review_id, "human", target.version, "Answer", "agent")
 
-    async def test_verdicts_queue_accepted_work_and_edits_wait_for_closure(self):
+    async def test_freeform_reply_queues_task_and_edits_wait_for_closure(self):
         with tempfile.TemporaryDirectory() as root:
             path = Path(root) / "inbox.db"
             connector = Batching(review())
@@ -239,20 +239,19 @@ class ReviewsTest(unittest.IsolatedAsyncioTestCase):
             review_id = opened["review_id"]
             self.assertIn("Work waits for closure.", opened["next"])
             target = connector.current.pending[0]
-            for verdict, task in (("accepted", None), ("answered", None), ("maybe", None)):
-                with self.assertRaisesRegex(ValueError, "verdict|task"):
-                    await reviews.reply(
-                        review_id, "human", target.version, "Why", "agent", verdict, task)
+            with self.assertRaisesRegex(ValueError, "task"):
+                await reviews.reply(
+                    review_id, "human", target.version, "Why", "agent", task="x" * 301)
             connector.tree = "edited"
             with self.assertRaisesRegex(ValueError, "changed while the review is open"):
                 await reviews.reply(
-                    review_id, "human", target.version, "Why", "agent", "accepted", "Fix it")
+                    review_id, "human", target.version, "Why", "agent", task="Fix it")
             with self.assertRaisesRegex(ValueError, "changed while the review is open"):
                 await reviews.wait(review_id, 1, "agent")
             await reviews.attach(connector)
             await reviews.reply(
-                review_id, "human", target.version, "Why", "agent", "accepted", "Fix it")
-            self.assertTrue(connector.replied[1].startswith("**Queued** — Fix it\n\n"))
+                review_id, "human", target.version, "I'll fix this.", "agent", task="Fix it")
+            self.assertEqual(connector.replied[1], "I'll fix this.")
             self.assertEqual(
                 workqueue.pending(path, connector.queue_scope),
                 [{"message_id": "human", "task": "Fix it"}])

@@ -165,10 +165,9 @@ for understanding.
 ### Batch on close
 
 The human batches feedback by choosing when to close the review. While it is
-open, reply to every comment through the feedback server; change requests use
-verdict `accepted` (with a task) or `declined`, while questions and remarks omit
-the verdict. Queue each `accepted` task and mirror it in your todo list, and edit
-nothing; the server refuses once the tree changes. A `changes_queued` closure
+open, reply to every comment through the feedback server. Include a `task` for
+work to queue, mirror it in your todo list, and edit nothing; the server refuses
+once the tree changes. A `changes_queued` closure
 returns the queue. Apply it, record provenance, rerun the validation gate, and
 open a new round. For each queued change, decide whether it warrants another
 TDD loop or a direct edit, and **say which and why**. Same judgement as

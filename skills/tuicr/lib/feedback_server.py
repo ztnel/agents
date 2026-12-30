@@ -61,7 +61,7 @@ class Tuicr:
     semantics = "positional: later replies at the same anchor answer earlier comments"
     closure_detection = True
     policy = (
-        "Work waits for closure: reply accepted with a task to queue each change, "
+        "Work waits for closure: include a task with a reply to queue a change, "
         "mirror the queue in your todo list, and edit nothing until the closure "
         "event returns the queue. Then apply it and open a new review round."
     )
