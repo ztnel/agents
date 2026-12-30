@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## [Unreleased]
+## [0.8.0] - 2026-12-30
 
 ### Added
 - `:clip` on the presentation page copies every annotation as a numbered list to paste to an agent, in the shape of tuicr's `:clip`. `:clear` starts the next round.
