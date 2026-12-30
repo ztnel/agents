@@ -13,14 +13,15 @@ import html
 import re
 from dataclasses import dataclass, field
 from collections.abc import Callable
+from pathlib import Path
 
 from latex import to_mathml
 
 FIGURE = re.compile(r'<figure class="u u-(?:widget|diagram)" data-u="(\d+)".*?</figure>', re.S)
-MERMAID_PAGE = ('<div class="stage mermaid"></div><pre id="source" hidden>{source}</pre>'
-                '<script src="/mermaid.min.js"></script><script src="/mermaid-view.js"></script>')
+#: A file holding one Mermaid diagram and nothing else.
+MERMAID_SUFFIXES = (".mmd", ".mermaid")
 WIDGET_SRC = re.compile(r'<iframe src="/widget/([0-9a-f]+)"')
-WIDGET_LANGS = ("widget", "interactive", "html", "scene", "mermaid")
+WIDGET_LANGS = ("widget", "interactive", "html", "scene")
 FENCE = re.compile(r"^(```+|~~~+)\s*([\w+-]*)(?:\s+(.*?))?\s*$")
 HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
 RULE = re.compile(r"^\s*([-*_])(\s*\1){2,}\s*$")
@@ -46,7 +47,7 @@ class Unit:
     line: int
     kind: str
     text: str
-    labels: list[str] = field(default_factory=list)
+    labels: list[str] | None = field(default_factory=list)  # None: the page names the parts, as in Mermaid
     content: str = ""  # selectable text: the unit text, or a diagram's SVG <text> labels
 
     def __post_init__(self) -> None:
@@ -155,10 +156,17 @@ class _Builder:
         self.out.append("</ol>")
 
     def unit(self, line: int, kind: str, body: str, tag: str = "span", attrs: str = "",
-             labels: list[str] | None = None, text: str | None = None, content: str = "") -> str:
+             labels: list[str] | None = (), text: str | None = None, content: str = "") -> str:
         index = len(self.units)
-        self.units.append(Unit(line, kind, text if text is not None else plain(body), labels or [], content))
+        self.units.append(Unit(line, kind, text if text is not None else plain(body),
+                               None if labels is None else list(labels), content))
         return f'<{tag} class="u u-{kind}" data-u="{index}" data-line="{line}"{attrs}>{body}</{tag}>'
+
+    def mermaid(self, line: int, source: str, caption: str = "", marks: str = "") -> str:
+        """A diagram the page draws, so it alone knows the names of the parts."""
+        shown = f"<figcaption>{html.escape(caption)}{marks}</figcaption>" if caption or marks else ""
+        return self.unit(line, "diagram", f'<pre class="mermaid-source" hidden>{html.escape(source)}</pre>{shown}',
+                         "figure", ' data-mermaid="pending"', None, f"[mermaid] {caption or 'diagram'}")
 
 
 def split_authors(source: str) -> tuple[str, list[str]]:
@@ -167,6 +175,14 @@ def split_authors(source: str) -> tuple[str, list[str]]:
     if not found:
         return source, []
     return source[:found.start()] + "\n", [name for name in re.split(r"\s*,\s*", found[1].strip()) if name]
+
+
+def render_file(path: Path, source: str) -> Rendered:
+    """Render a document by its type: one Mermaid diagram, or Markdown."""
+    if path.suffix.lower() not in MERMAID_SUFFIXES:
+        return render(source)
+    b = _Builder([])
+    return Rendered(path.name, b.mermaid(1, source), b.units)
 
 
 def render(source: str) -> Rendered:
@@ -223,25 +239,25 @@ def render(source: str) -> Rendered:
                 tex = "\n".join(body).strip()
                 refs = "".join(b.cite(n) for n in SOURCE_REF.findall(info))
                 b.out.append(b.unit(number, "math", to_mathml(tex, display=True) + badges + refs, "div"))
+            elif lang == "mermaid":
+                refs = "".join(b.cite(n) for n in SOURCE_REF.findall(info))
+                b.out.append(b.mermaid(number, "\n".join(body), SOURCE_REF.sub("", info).strip(), badges + refs))
             elif lang in WIDGET_LANGS:
                 source = "\n".join(body)
                 if lang == "scene":
                     spec = source.rstrip().rstrip(";")
                     call = spec.lstrip().startswith("dm.scene(")
                     source = f"<script>\n{spec}\n</script>" if call else f"<script>dm.scene(\n{spec}\n)</script>"
-                elif lang == "mermaid":
-                    source = MERMAID_PAGE.format(source=html.escape(source))
                 key = hashlib.sha256(source.encode()).hexdigest()[:16]
                 b.widgets[key] = source
                 caption_text = SOURCE_REF.sub("", info).strip()
-                kind = lang if lang in ("scene", "mermaid") else "widget"
-                fallback = "diagram" if kind == "mermaid" else "interactive"
-                name = html.escape(caption_text or fallback)
+                kind = "scene" if lang == "scene" else "widget"
+                name = html.escape(caption_text or "interactive")
                 frame = (f'<iframe src="/widget/{key}" sandbox="allow-scripts" aria-label="{name}" '
                          f'referrerpolicy="no-referrer"></iframe>')
                 refs = "".join(b.cite(n) for n in SOURCE_REF.findall(info))
                 caption = f"<figcaption>{name}{badges}{refs}</figcaption>" if info or badges else ""
-                b.out.append(b.unit(number, "widget", frame + caption, "figure", text=f"[{kind}] {caption_text or fallback}"))
+                b.out.append(b.unit(number, "widget", frame + caption, "figure", text=f"[{kind}] {caption_text or 'interactive'}"))
             elif lang == "svg":
                 svg = sanitize_svg("\n".join(body))
                 labels = [html.unescape(m.group(2) if m.group(2) is not None else m.group(3))
@@ -402,6 +418,7 @@ def relocate(anchor: dict, units: list[Unit]) -> dict:
         return {**anchor, "outdated": True}
     start = hits[0]
     element = anchor.get("element")
-    if element and element not in units[start].labels:
+    labels = units[start].labels
+    if element and labels is not None and element not in labels:
         return {**anchor, "outdated": True}
     return {**anchor, "start": units[start].line, "end": units[start + len(quote) - 1].line, "outdated": False}

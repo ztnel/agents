@@ -4,10 +4,18 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+- Mermaid diagrams are annotated part by part: click or select any node, edge, label or message, inline or fullscreen, and press `c`. `:clip` names the part by its id. This replaces the separate mmdr viewer.
+- Figures can be annotated in fullscreen, including scenes and widgets. Fullscreen diagrams zoom (`+`, `-`, `0`), pan (scroll or drag) and select the nearest part with `h` `j` `k` `l`.
+- `presentation.py open` accepts a Mermaid `.mmd` file.
+- The figure check warns about low-contrast text and crowded Mermaid diagrams.
+
 ### Changed
 - `developer` and `demystifier` are skills instead of custom agents, so they run in the main conversation in both Copilot and Cursor. Start them with `/agents:developer` in Copilot or `/developer` in Cursor.
 - The package follows Agent Plugins 1.1.0 with no deviations: `plugin.json` declares `$schema`, and `mcp.json` replaces `.mcp.json`.
 - `git-commit`: when nothing is staged, the agent stages the paths the human approved, by name, instead of asking the human to do it.
+- `i` and `dd` act on the annotation of the selected diagram part, not the first one on its line.
+- Saving a document keeps its fullscreen figure open.
 - Copilot CLI and Cursor CLI are the supported clients. `docs/ARCH.md` lists Cursor's open gaps.
 
 ### Removed

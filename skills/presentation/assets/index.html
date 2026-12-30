@@ -60,8 +60,8 @@
       <dt>v · V · o</dt><dd>Enter VISUAL (characters) or VISUAL LINE (whole screen rows; diagrams, display math and widgets whole) and extend with motions; <kbd>o</kbd> swaps the selection end.</dd>
       <dt>viw · vip</dt><dd>Select the inner word without adjacent spaces · select the whole paragraph.</dd>
       <dt>yy · yap · yiw · y</dt><dd>Copy the current sentence (not source line), paragraph, inner word or VISUAL selection to the clipboard.</dd>
-      <dt>c · C</dt><dd>Annotate the cursor line, selection or diagram element · the whole document.</dd>
-      <dt>i · dd · Enter</dt><dd>Edit, delete or show the annotation on the cursor line.</dd>
+      <dt>c · C</dt><dd>Annotate the cursor line, selection or diagram part (click any node, edge, label or message) · the whole document.</dd>
+      <dt>i · dd · Enter</dt><dd>Edit, delete or show the annotation on the cursor line or selected diagram part.</dd>
       <dt>m M</dt><dd>Next / previous annotation.</dd>
       <dt>:clip · :clear</dt><dd>Copy every annotation to the clipboard, ready to paste to the agent · delete them all to start the next round. Both work without the server.</dd>
       <dt>Tab</dt><dd>Open the floating annotation panel, then switch focus between it and the document; <kbd>Esc</kbd> closes the panel and returns to the document. In the panel: <kbd>j</kbd>/<kbd>k</kbd> move, <kbd>i</kbd> edit, <kbd>dd</kbd> delete, <kbd>Enter</kbd> jump to its text. (<kbd>Ctrl-w</kbd> is not bound: browsers close the tab.)</dd>
@@ -74,7 +74,8 @@
       <dt>Click · Shift+click</dt><dd>Move the cursor and open the annotation on highlighted text · extend a character selection.</dd>
       <dt>Enter · Esc</dt><dd>On an interactive widget: use its controls; return to the document. Annotations include the widget's current values.</dd>
       <dt>:split · :inline</dt><dd>Experimental: put text and figures side by side, with the figure pinned while you read · return to one column.</dd>
-      <dt>o · Fullscreen</dt><dd>Expand the selected diagram or widget without resetting it. Esc closes; Tab cycles its controls. In VISUAL mode on text, <kbd>o</kbd> still swaps the selection end.</dd>
+      <dt>o · Fullscreen</dt><dd>Expand the selected diagram or widget without resetting it, and annotate it there with <kbd>c</kbd>. Esc clears the selected part, then closes; <kbd>o</kbd> or <kbd>f</kbd> closes at once; Tab cycles its controls. In VISUAL mode on text, <kbd>o</kbd> still swaps the selection end.</dd>
+      <dt>Fullscreen diagram: h j k l · w b · + - 0</dt><dd>Select the nearest part in that direction · next or previous part · zoom in, out and reset. Scroll or drag to pan; pinch or <kbd>Ctrl</kbd>+scroll to zoom.</dd>
       <dt>Esc · ?</dt><dd>Clear count, selection or element · this help.</dd>
     </dl>
   </dialog>

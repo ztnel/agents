@@ -177,7 +177,6 @@ class BrowserTest(unittest.TestCase):
                     page.locator(".u-diagram").click()
                     page.keyboard.press("o")
                     figure = page.locator(".expanded-diagram")
-                    self.assertTrue(figure.evaluate("(node) => node.matches(':popover-open')"))
                     for target in (figure, figure.locator(".diagram-controls")):
                         bounds = target.bounding_box()
                         self.assertGreaterEqual(bounds["y"], 0)
@@ -220,16 +219,28 @@ class BrowserTest(unittest.TestCase):
             context.close()
         self.assertEqual(self.errors, [])
 
-    def test_revision_closes_fullscreen_without_leaving_the_page_inert(self):
+    def test_revision_keeps_the_figure_fullscreen(self):
         self.page.locator(".u-diagram").click()
         self.page.keyboard.press("o")
-        self.doc.write_text(SOURCE + "\nA new revision.\n")
-        self.page.get_by_text("A new revision.", exact=True).wait_for()
-        self.assertEqual(self.page.locator(".expanded-diagram, [inert]").count(), 0)
-        self.page.locator(".u-diagram").click()
-        self.page.keyboard.press("o")
-        self.assertEqual(self.page.locator(".expanded-diagram").count(), 1)
+        self.doc.write_text(SOURCE.replace("An assumption", "New line. [!derived]\nAn assumption"))
+        self.page.locator(".u", has_text="New line.").wait_for(state="attached")
+        self.assertEqual(self.page.locator(".u-diagram.expanded-diagram").count(), 1)
         self.page.keyboard.press("Escape")
+        self.assertEqual(self.page.locator(".expanded-diagram, [inert]").count(), 0)
+        self.assertEqual(self.errors, [])
+
+    def test_a_fullscreen_widget_can_be_annotated(self):
+        self.widget.locator("#position").click()
+        self.page.keyboard.press("o")
+        self.widget.locator("body.fullscreen").wait_for()
+        self.widget.locator("#enabled").check()
+        self.page.keyboard.press("c")
+        self.page.wait_for_function("() => document.activeElement.id === 'composer-input'")
+        self.page.keyboard.type("too slow")
+        self.page.keyboard.press("Enter")
+        self.assertEqual(self.page.locator(".annotation .note").text_content(), "too slow")
+        self.assertIn("enabled=true", self.page.locator(".annotation .where").text_content())
+        self.assertEqual(self.page.locator(".expanded-diagram").count(), 1)
         self.assertEqual(self.errors, [])
 
     def test_animation_toolbar_supports_keyboard_and_reduced_motion(self):
@@ -391,23 +402,109 @@ class BrowserTest(unittest.TestCase):
                             "  A->>B: SYN\n  Note over A,B: a note\n```\n")
         for browser in (self.browser, self.webkit):
             with self.subTest(browser=browser.browser_type.name):
-                context = browser.new_context(viewport={"width": 1200, "height": 900})
-                self.addCleanup(context.close)
-                page = context.new_page()
-                page.on("pageerror", lambda error: self.errors.append(str(error)))
-                page.goto(f"{self.srv.origin}/#t=test-token")
-                frame = page.frame_locator(".u-widget iframe")
-                svg = frame.locator(".mermaid > svg")
+                page = self.open_page(browser)
+                svg = page.locator("figure[data-mermaid=ready] > svg")
                 svg.wait_for()
-                self.assertEqual(frame.locator("foreignObject").count(), 0)
+                self.assertEqual(page.locator("foreignObject").count(), 0)
                 fill = "(node) => getComputedStyle(node).fill"
-                self.assertEqual(frame.locator("text.noteText").evaluate(fill), "rgb(230, 237, 243)")
-                self.assertEqual(frame.locator("text.sequenceNumber").evaluate(fill), "rgb(13, 17, 23)")
+                self.assertEqual(page.locator("text.noteText").evaluate(fill), "rgb(230, 237, 243)")
+                self.assertEqual(page.locator("text.sequenceNumber").first.evaluate(fill), "rgb(13, 17, 23)")
                 inline = svg.bounding_box()["height"]
-                page.locator("figure.u-widget figcaption").click()
+                page.locator("figure figcaption").click()
                 page.keyboard.press("o")
-                frame.locator("body.fullscreen").wait_for()
                 self.assertGreater(svg.bounding_box()["height"], inline * 1.3)
+        self.assertEqual(self.errors, [])
+
+    def open_page(self, browser):
+        context = browser.new_context(viewport={"width": 1400, "height": 900})
+        self.addCleanup(context.close)
+        page = context.new_page()
+        page.on("pageerror", lambda error: self.errors.append(str(error)))
+        page.goto(f"{self.srv.origin}/#t=test-token")
+        return page
+
+    def annotate(self, page, text):
+        page.keyboard.press("c")
+        page.keyboard.type(text)
+        page.keyboard.press("Enter")
+
+    def test_every_mermaid_component_takes_its_own_annotation(self):
+        flow = "flowchart LR\n  A[Start here] -->|yes| B{Check}\n  subgraph S[Group]\n    B --> C\n  end\n"
+        self.doc.write_text(f"# Flow\n\n```mermaid Plan\n{flow}```\n")
+        for browser in (self.browser, self.webkit):
+            with self.subTest(browser=browser.browser_type.name):
+                page = self.open_page(browser)
+                figure = page.locator("figure[data-mermaid=ready]")
+                figure.wait_for()
+                # Inline: click a node, then the bare line of an edge.
+                figure.locator(".node[data-label='node A'] text").click()
+                self.annotate(page, "rename this")
+                page.keyboard.press("Escape")
+                spot = figure.locator("[data-label='edge B>C'] .hit, [data-label='edge B>C'] + .hit").first.evaluate(
+                    "(line) => { const p = line.getPointAtLength(line.getTotalLength() / 2).matrixTransform(line.getScreenCTM()); return [p.x, p.y + 4]; }")
+                page.mouse.click(*spot)
+                self.assertIn("edge B>C", page.locator("#position").text_content())
+                self.annotate(page, "why this way?")
+                # Fullscreen: move between parts with the keyboard, and annotate without leaving.
+                page.keyboard.press("Escape")
+                figure.locator("figcaption").click()
+                page.keyboard.press("o")
+                figure.locator("[data-label='node A'] text").click()
+                self.assertEqual(page.locator(".annotation.active .note").text_content(), "rename this")
+                page.keyboard.press("l")
+                self.assertIn("edge A>B “yes”", page.locator("#position").text_content())
+                self.annotate(page, "what about no?")
+                self.assertEqual(page.locator(".expanded-diagram").count(), 1)
+                panel, open_figure = page.locator("#panel").bounding_box(), figure.bounding_box()
+                self.assertLessEqual(open_figure["x"] + open_figure["width"], panel["x"])
+                page.wait_for_function("() => document.querySelectorAll('.annotation').length === 3")
+                self.assertGreaterEqual(figure.locator(".noted").count(), 3)
+                # dd deletes the note of the selected part only.
+                page.keyboard.press("l")
+                self.assertIn("node B", page.locator("#position").text_content())
+                page.keyboard.press("d"); page.keyboard.press("d")
+                self.assertEqual(page.locator(".annotation").count(), 3)
+                page.keyboard.press("h")
+                page.keyboard.press("d"); page.keyboard.press("d")
+                self.assertEqual(page.locator(".annotation").count(), 2)
+                page.keyboard.type(":clear"); page.keyboard.press("Enter")
+                page.wait_for_function("() => !document.querySelector('.annotation')")
+                page.wait_for_timeout(300)
+        self.assertEqual(self.errors, [])
+
+    def test_a_component_note_survives_a_new_label_and_reports_a_removed_part(self):
+        self.doc.write_text("# Flow\n\n```mermaid Plan\nflowchart LR\n  A[Start] --> B[Stop]\n```\n")
+        self.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=self.srv.origin)
+        figure = self.page.locator("figure[data-mermaid=ready]")
+        figure.locator("[data-label='node B'] text").click()
+        self.annotate(self.page, "too early")
+        self.doc.write_text("# Flow\n\n```mermaid Plan\nflowchart LR\n  A[Start] --> B[Finish]\n```\n")
+        figure.locator("[data-label='node B'].noted", has_text="Finish").wait_for()
+        self.assertEqual(self.page.locator(".annotation.outdated").count(), 0)
+        self.doc.write_text("# Flow\n\n```mermaid Plan\nflowchart LR\n  A[Start] --> C[Other]\n```\n")
+        self.page.locator(".annotation.outdated").wait_for()
+        self.page.keyboard.type(":clip"); self.page.keyboard.press("Enter")
+        self.page.locator("#message", has_text="copied").wait_for()
+        self.assertIn('(text since changed; diagram element: node B "Stop") - too early',
+                      self.page.evaluate("navigator.clipboard.readText()"))
+        self.assertEqual(self.errors, [])
+
+    def test_fullscreen_zooms_pans_and_resets(self):
+        self.doc.write_text("# Flow\n\n```mermaid Plan\nflowchart LR\n  A[Start] --> B[Stop]\n```\n")
+        figure = self.page.locator("figure[data-mermaid=ready]")
+        figure.locator("figcaption").click()
+        self.page.keyboard.press("o")
+        node = figure.locator("[data-label='node A'] rect").first
+        before = node.bounding_box()
+        for _ in range(3):
+            self.page.keyboard.press("+")
+        self.assertGreater(node.bounding_box()["width"], before["width"] * 1.8)
+        zoomed = figure.locator("svg").evaluate("(svg) => svg.style.transform")
+        self.page.mouse.move(600, 400); self.page.mouse.down(); self.page.mouse.move(640, 430, steps=4); self.page.mouse.up()
+        self.assertNotEqual(figure.locator("svg").evaluate("(svg) => svg.style.transform"), zoomed)
+        self.assertEqual(self.page.locator("figure .element").count(), 0)
+        self.page.keyboard.press("0")
+        self.assertAlmostEqual(node.bounding_box()["x"], before["x"], delta=1)
         self.assertEqual(self.errors, [])
 
 
@@ -446,9 +543,9 @@ def scene(spec):
 
 @unittest.skipUnless(importlib.util.find_spec("playwright"), "run this test with uv run --script")
 class SceneCheckTest(unittest.TestCase):
-    def check(self, source):
+    def check(self, source, name="scenes.md"):
         with tempfile.TemporaryDirectory() as temp:
-            doc = Path(temp) / "scenes.md"
+            doc = Path(temp) / name
             doc.write_text(source)
             result = subprocess.run(
                 [sys.executable, str(Path(server.__file__).with_name("presentation.py")), "check", str(doc), "--shots", temp],
@@ -507,6 +604,14 @@ class SceneCheckTest(unittest.TestCase):
         self.assertIn("fullscreen", good["screenshots"])
         self.assertIn("document line 10: Expected a node id", syntax["errors"][0])
         self.assertIn('Unknown diagram type "flowchrt"', unknown["errors"][0])
+
+    def test_a_mermaid_file_is_checked_for_errors_and_contrast(self):
+        for source, level, expected in (
+            ("flowchart LR\n  A --> --> B\n", "errors", "document line 2: Expected a node id"),
+            ("flowchart LR\n  A[Faint] --> B\n  style A fill:#eeeeee,color:#cccccc\n", "warnings", 'text "Faint" has low contrast'),
+        ):
+            [figure] = self.check(source, "flow.mmd")["figures"]
+            self.assertIn(expected, " ".join(figure[level]))
 
     def test_open_refuses_errors_and_shows_a_page_with_warnings(self):
         entry = Path(server.__file__).with_name("presentation.py")

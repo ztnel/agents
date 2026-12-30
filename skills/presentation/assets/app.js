@@ -267,7 +267,11 @@ function drawLayer(name) {
   const layer = marks.querySelector(`[data-layer="${name}"]`);
   const base = doc.getBoundingClientRect();
   const dx = doc.scrollLeft - base.left - doc.clientLeft, dy = doc.scrollTop - base.top - doc.clientTop;
-  layer.replaceChildren(...(painted.get(name) || []).flatMap(textRects).map((r) => {
+  const figure = expandedDiagram?.figure;
+  const view = figure?.getBoundingClientRect();
+  const rects = (painted.get(name) || []).filter((range) => !figure || figure.contains(range.startContainer)).flatMap(textRects)
+    .filter((r) => !view || (r.left >= view.left && r.right <= view.right && r.top >= view.top && r.bottom <= view.bottom));
+  layer.replaceChildren(...rects.map((r) => {
     const box = document.createElement("div");
     box.style.cssText = `left:${r.left + dx}px;top:${r.top + dy}px;width:${r.width}px;height:${r.height}px`;
     return box;
@@ -312,6 +316,8 @@ function apply(next) {
   const restore = !html && JSON.parse(sessionStorage.getItem("demystify-view") || "null");
   sessionStorage.removeItem("demystify-view");
   const keep = restore || { line: lineOf(cursor), col };
+  const keepPart = labelled()[element]?.dataset.label;
+  const keepExpanded = expandedDiagram && figureKey(expandedDiagram.figure);
   const keepStart = vstart && { line: lineOf(vstart.i), col: vstart.col };
   state = next;
   if (next.html !== html) {
@@ -333,6 +339,12 @@ function apply(next) {
       vstart = { i, col: clampCol(i, keepStart.col) };
     }
     element = -1;
+    if (keepExpanded) {
+      const same = units.filter((unit) => figureKey(unit) === keepExpanded);
+      const figure = same.find((unit) => Number(unit.dataset.line) === keep.line) || (same.length === 1 && same[0]);
+      if (figure) { cursor = units.indexOf(figure); whole = true; expandDiagram(figure); }
+    }
+    drawDiagrams(keepPart, restore?.top);
     if (searchTerm) runSearch(searchTerm);
     buildToc();
   }
@@ -400,22 +412,89 @@ function setSplit(on) {
 }
 if (sessionStorage.getItem("presentation-split") === "1") document.body.classList.add("split");
 
-let expandedDiagram = null;
+// -- Mermaid -----------------------------------------------------------------
+const drawings = new Map(); // source -> its drawing, so a reload does not redraw or flash
+let drawRun = 0;
+let drawCount = 0;
+let mermaidReady = null;
+
+function loadMermaid() {
+  const load = (src) => new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = src;
+    script.onload = resolve;
+    script.onerror = () => reject(new Error("Mermaid could not be loaded"));
+    document.head.append(script);
+  });
+  return mermaidReady ??= load("/mermaid.min.js").then(() => load("/mermaid-view.js")).catch((exc) => { mermaidReady = null; throw exc; });
+}
+
+async function drawDiagrams(part, top) {
+  const run = ++drawRun;
+  const seen = new Map();
+  const figures = [...doc.querySelectorAll("figure[data-mermaid]")].map((figure) => {
+    const source = figure.querySelector(".mermaid-source").textContent;
+    const nth = seen.get(source) || 0;
+    seen.set(source, nth + 1);
+    return { figure, key: `${nth}:${source}` };
+  });
+  for (const key of drawings.keys()) if (!figures.some((item) => item.key === key)) drawings.delete(key);
+  const pending = figures.filter(({ figure, key }) => {
+    const svg = drawings.get(key);
+    if (!svg) return true;
+    figure.querySelector(".mermaid-source").after(svg);
+    figure.dataset.mermaid = "ready";
+    return false;
+  });
+  selectPart(part);
+  if (!pending.length) return;
+  try {
+    await loadMermaid();
+    for (const { figure, key } of pending) {
+      if (run !== drawRun) return;
+      const error = await window.drawMermaid(figure, `mermaid-${++drawCount}`);
+      if (!error) drawings.set(key, figure.querySelector("svg"));
+    }
+  } catch (exc) {
+    say(exc.message, true);
+  }
+  if (run !== drawRun) return;
+  // The figures grew: refresh everything measured from them and keep the cursor where it was on screen.
+  unitCache = new Map();
+  if (element < 0) selectPart(part);
+  if (searchTerm) runSearch(searchTerm);
+  decorate();
+  renderAnnotations();
+  renderCursor(false);
+  if (top !== undefined) doc.scrollTop = top;
+  redrawMarks();
+}
+
+function selectPart(label) {
+  if (label && isDiagram(cursor)) element = labelled().findIndex((node) => node.dataset.label === label);
+}
+
+// -- fullscreen ----------------------------------------------------------------
+// The figure covers the document, not the annotation panel or status line, so it can be annotated.
+let expandedDiagram = null; // {figure, placeholder, blocked, view: {k, x, y}}
+
+const figureKey = (figure) => `${figure.className.match(/u-\w+/)?.[0]} ${figure.matches("figure") && figure.querySelector("figcaption")?.textContent}`;
 
 function closeExpandedDiagram(focus = true) {
   if (!expandedDiagram) return;
-  const { figure, placeholder, blocked, focusTarget } = expandedDiagram;
+  const { figure, placeholder, blocked } = expandedDiagram;
   expandedDiagram = null;
-  figure.hidePopover();
-  figure.removeAttribute("popover");
   figure.removeAttribute("role");
   figure.removeAttribute("aria-label");
-  figure.removeAttribute("aria-modal");
   figure.classList.remove("expanded-diagram");
+  const svg = figure.querySelector(":scope > svg");
+  if (svg) svg.style.transform = "";
   placeholder.remove();
+  document.body.classList.remove("figure-open");
   blocked.forEach((node) => { node.inert = false; });
   figure.querySelector("iframe")?.contentWindow.postMessage({ demystify: true, type: "layout", expanded: false }, "*");
-  if (focus) focusTarget.focus({ preventScroll: true });
+  if (focus) doc.focus({ preventScroll: true });
+  figure.scrollIntoView({ block: "nearest" });
   redrawMarks();
 }
 
@@ -427,22 +506,165 @@ function expandDiagram(figure) {
   placeholder.style.margin = getComputedStyle(figure).margin;
   figure.before(placeholder);
   const blocked = [];
-  for (let node = figure; node !== document.body; node = node.parentElement) {
-    for (const sibling of node.parentElement.children) {
-      if (sibling !== node && !sibling.inert) { sibling.inert = true; blocked.push(sibling); }
-    }
+  const block = (node) => { if (!node.inert) { node.inert = true; blocked.push(node); } };
+  for (let node = figure; node !== doc; node = node.parentElement) {
+    for (const sibling of node.parentElement.children) if (sibling !== node) block(sibling);
   }
-  const focusTarget = doc;
-  expandedDiagram = { figure, placeholder, blocked, focusTarget };
+  block($("toc"));
+  expandedDiagram = { figure, placeholder, blocked, view: { k: 1, x: 0, y: 0 } };
   figure.classList.add("expanded-diagram");
-  figure.setAttribute("popover", "manual");
-  figure.setAttribute("role", "dialog");
-  figure.setAttribute("aria-modal", "true");
+  figure.setAttribute("role", "region");
   figure.setAttribute("aria-label", figure.querySelector("figcaption")?.textContent || "Fullscreen diagram");
-  figure.showPopover();
+  document.body.classList.add("figure-open");
   figure.querySelector("iframe")?.contentWindow.postMessage({ demystify: true, type: "layout", expanded: true }, "*");
   doc.focus({ preventScroll: true });
+  redrawMarks();
 }
+
+new ResizeObserver(([entry]) => document.body.style.setProperty("--status-h", `${entry.target.offsetHeight}px`)).observe($("statusline"));
+
+const expandedSvg = () => expandedDiagram?.figure.querySelector(":scope > svg");
+
+// The drawing's box before zoom and pan.
+function viewBase() {
+  const { k, x, y } = expandedDiagram.view;
+  const box = expandedSvg().getBoundingClientRect();
+  return { left: box.left - x, top: box.top - y, width: box.width / k, height: box.height / k };
+}
+
+function setView(k, x, y) {
+  const { width, height } = viewBase();
+  const keep = 80; // pixels of the drawing that always stay on screen
+  x = Math.max(keep - k * width, Math.min(width - keep, x));
+  y = Math.max(keep - k * height, Math.min(height - keep, y));
+  expandedDiagram.view = { k, x, y };
+  expandedSvg().style.transform = k === 1 && !x && !y ? "" : `translate(${x}px, ${y}px) scale(${k})`;
+  redrawMarks();
+}
+
+function panView(dx, dy) {
+  const { k, x, y } = expandedDiagram.view;
+  setView(k, x + dx, y + dy);
+}
+
+function zoomView(factor, at) {
+  const { k, x, y } = expandedDiagram.view;
+  const base = viewBase();
+  const next = Math.max(0.5, Math.min(8, k * factor));
+  at ??= partPoint(labelled()[element]) || { x: base.left + base.width / 2, y: base.top + base.height / 2 };
+  const px = at.x - base.left, py = at.y - base.top;
+  setView(next, px - (next / k) * (px - x), py - (next / k) * (py - y));
+}
+
+function bounds(nodes) {
+  const boxes = nodes.map((node) => node.getBoundingClientRect()).filter((box) => box.width || box.height);
+  if (!boxes.length) return null;
+  const left = Math.min(...boxes.map((b) => b.left)), top = Math.min(...boxes.map((b) => b.top));
+  return { left, top, right: Math.max(...boxes.map((b) => b.right)), bottom: Math.max(...boxes.map((b) => b.bottom)) };
+}
+
+// Where a part reads as being: its text, or its shape when it has none.
+function partPoint(part) {
+  if (!part) return null;
+  const nodes = partNodes(cursor, part.dataset.label);
+  const text = nodes.map((node) => (node.matches("text") ? node : node.querySelector("text"))).find((node) => node?.textContent.trim());
+  const box = bounds(text ? [text] : nodes);
+  return box && { x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2 };
+}
+
+// Keeps the cursor, or the selected part of a diagram, on screen.
+function reveal() {
+  const part = labelled()[element];
+  if (!expandedDiagram) {
+    if (part && whole) part.scrollIntoView({ block: "nearest" });
+    else units[cursor]?.scrollIntoView({ block: "nearest" });
+    return;
+  }
+  const at = part && expandedSvg() && partPoint(part);
+  if (!at) return;
+  const base = viewBase(), box = bounds(partNodes(cursor, part.dataset.label)), margin = 40;
+  // The whole part when it fits, otherwise the point where it reads.
+  const shift = (low, high, point, start, size) => {
+    if (high - low > size - 2 * margin) low = high = point;
+    return Math.max(0, start + margin - low) - Math.max(0, high - (start + size - margin));
+  };
+  const dx = shift(box.left, box.right, at.x, base.left, base.width);
+  const dy = shift(box.top, box.bottom, at.y, base.top, base.height);
+  if (expandedDiagram.view.k > 1 && (dx || dy)) panView(dx, dy);
+}
+
+// Selects the closest part in a direction, or pans a drawing that names no parts.
+function moveToward(dx, dy) {
+  const parts = labelled();
+  if (!parts.length) { panView(-60 * dx, -60 * dy); return; }
+  const from = partPoint(parts[element]);
+  let best = from ? null : { i: 0 };
+  if (from) {
+    parts.forEach((part, i) => {
+      const to = i !== element && partPoint(part);
+      if (!to) return;
+      const along = (to.x - from.x) * dx + (to.y - from.y) * dy;
+      const across = Math.abs((to.x - from.x) * dy) + Math.abs((to.y - from.y) * dx);
+      const score = along + 2 * across;
+      if (along > 2 && (!best || score < best.score)) best = { i, score };
+    });
+  }
+  if (!best) return;
+  whole = true;
+  col = 0;
+  element = best.i;
+  renderCursor();
+}
+
+const VIEW_KEYS = {
+  h: () => moveToward(-1, 0), ArrowLeft: () => moveToward(-1, 0), l: () => moveToward(1, 0), ArrowRight: () => moveToward(1, 0),
+  k: () => moveToward(0, -1), ArrowUp: () => moveToward(0, -1), j: () => moveToward(0, 1), ArrowDown: () => moveToward(0, 1),
+  w: () => cycleElement(1), b: () => cycleElement(-1),
+  "+": () => zoomView(1.25), "=": () => zoomView(1.25), "-": () => zoomView(0.8), 0: () => setView(1, 0, 0),
+};
+const PAGE_KEYS = ["c", "C", "i", "d", "m", "M", "n", "N", "K", "o", "Enter", ":", "/", "?", "Escape"];
+
+// Keys while a figure is fullscreen; returns true when the page's own handling should follow.
+function expandedKey(event) {
+  if (event.metaKey || event.ctrlKey || event.altKey) return false;
+  const { figure } = expandedDiagram;
+  const { key } = event;
+  const controls = [...figure.querySelectorAll("button, iframe")];
+  if (key === "Tab" && controls.length && !panelOpen) {
+    event.preventDefault();
+    const at = controls.indexOf(document.activeElement);
+    const next = controls[at < 0 ? (event.shiftKey ? controls.length - 1 : 0)
+      : (at + (event.shiftKey ? -1 : 1) + controls.length) % controls.length];
+    next.focus();
+    if (next.tagName === "IFRAME") next.contentWindow.postMessage({ demystify: true, type: "focus", last: event.shiftKey }, "*");
+    return false;
+  }
+  if (key === "f") { event.preventDefault(); closeExpandedDiagram(); return false; }
+  if (key === "Tab" || pane === "notes" || prefix || PAGE_KEYS.includes(key)) return true;
+  if (key.length > 1 && !key.startsWith("Arrow")) return false;
+  event.preventDefault();
+  if (expandedSvg()) VIEW_KEYS[key]?.();
+  return false;
+}
+
+doc.addEventListener("wheel", (event) => {
+  if (!expandedSvg()) return;
+  event.preventDefault();
+  if (event.ctrlKey || event.metaKey) zoomView(Math.exp(-event.deltaY / 200), { x: event.clientX, y: event.clientY });
+  else panView(-event.deltaX, -event.deltaY);
+}, { passive: false });
+
+let drag = null; // {x, y, moved}
+doc.addEventListener("pointerdown", (event) => {
+  drag = expandedSvg()?.contains(event.target) && event.button === 0 && !event.shiftKey ? { x: event.clientX, y: event.clientY, moved: false } : null;
+});
+addEventListener("pointermove", (event) => {
+  if (!drag || !event.buttons || !expandedSvg()) return;
+  const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
+  if (!drag.moved && Math.hypot(dx, dy) < 5) return;
+  drag = { x: event.clientX, y: event.clientY, moved: true };
+  panView(dx, dy);
+});
 
 function mountDiagramControls() {
   for (const svg of doc.querySelectorAll(".u-diagram > svg")) {
@@ -476,7 +698,16 @@ function mountDiagramControls() {
 function annotations() {
   const rank = (a) => (a.anchor.start === 0 ? -1 : a.anchor.outdated ? 1e9 : a.anchor.start);
   return [...(state?.annotations || []).filter((a) => !outbox.has(a.id)), ...outbox.values()]
-    .filter((a) => a.note).sort((a, b) => rank(a) - rank(b));
+    .filter((a) => a.note).map(checkPart).sort((a, b) => rank(a) - rank(b));
+}
+
+// Only the page knows a Mermaid diagram's parts, so it decides whether an annotated one is gone.
+function checkPart(annotation) {
+  const { anchor } = annotation;
+  if (!anchor.element || anchor.outdated) return annotation;
+  const i = units.findIndex((unit) => Number(unit.dataset.line) === anchor.start);
+  if (units[i]?.dataset.mermaid !== "ready" || partNodes(i, anchor.element).length) return annotation;
+  return { ...annotation, anchor: { ...anchor, outdated: true } };
 }
 
 const placed = (annotation) => annotation.anchor.start > 0 && !annotation.anchor.outdated;
@@ -511,6 +742,7 @@ async function sync() {
 
 function decorate() {
   for (const unit of units) unit.classList.remove("has-note", "focus-note");
+  for (const node of doc.querySelectorAll(".noted")) node.classList.remove("noted", "focus-noted");
   const hits = { all: [], focus: [] };
   excerptHits = [];
   for (const { id, anchor } of annotations().filter(placed)) {
@@ -521,6 +753,12 @@ function decorate() {
       if (id === active) hits.focus.push(found.range);
       continue;
     }
+    const parts = anchor.element ? partNodes(indexForLine(anchor.start), anchor.element) : [];
+    for (const node of parts) {
+      node.classList.add("noted");
+      if (id === active) node.classList.add("focus-noted");
+    }
+    if (parts.length) continue;
     for (const unit of units.filter((u) => anchor.start <= +u.dataset.line && +u.dataset.line <= anchor.end)) {
       unit.classList.add("has-note");
       if (id === active) unit.classList.add("focus-note");
@@ -542,11 +780,13 @@ function shorten(text, max = 40) {
   return text.length > max ? `${text.slice(0, max - 1)}…` : text;
 }
 
+const partName = ({ element, title }) => (title ? `${element} “${shorten(title)}”` : element);
+
 function where(anchor) {
   if (!anchor.start) return "whole document";
   const lines = anchor.start === anchor.end ? `L${anchor.start}` : `L${anchor.start}–${anchor.end}`;
   return (anchor.outdated ? `outdated · was ${lines}` : lines)
-    + (anchor.element ? ` · ${anchor.element}` : "")
+    + (anchor.element ? ` · ${partName(anchor)}` : "")
     + (anchor.excerpt ? ` · “${shorten(anchor.excerpt)}”` : "")
     + (anchor.state ? ` · ${shorten(Object.entries(anchor.state).map(([k, v]) => `${k}=${v}`).join(", "))}` : "");
 }
@@ -630,7 +870,7 @@ function setPanel(open) {
   $("panel").hidden = !open;
   document.body.classList.toggle("panel-open", open);
   if (!open) pane = "doc";
-  units[cursor]?.scrollIntoView({ block: "nearest" });
+  reveal();
   renderStatus();
 }
 
@@ -650,13 +890,26 @@ function jumpToAnnotation(annotation) {
   endVisual();
   const found = anchor.excerpt ? findExcerpt(anchor) : null;
   if (found) moveTo(found.start.unit, found.start.col, true, true);
-  else setCursor(indexForLine(anchor.start));
+  else {
+    setCursor(indexForLine(anchor.start), !anchor.element);
+    if (!anchor.element) return;
+    selectPart(anchor.element);
+    renderCursor();
+  }
 }
 
 // -- cursor ---------------------------------------------------------------
+// The named parts of a diagram, each by its first element; one part may be drawn as several.
 function labelled(i = cursor) {
-  return isDiagram(i) ? [...units[i].querySelectorAll("[data-label]")] : [];
+  if (!isDiagram(i)) return [];
+  const first = new Map();
+  for (const node of units[i].querySelectorAll("[data-label]")) if (!first.has(node.dataset.label)) first.set(node.dataset.label, node);
+  return [...first.values()];
 }
+
+const partNodes = (i, label) => (isDiagram(i)
+  ? [...units[i].querySelectorAll("[data-label]")].filter((node) => node.dataset.label === label) : []);
+const partIndex = (part, i = cursor) => (part ? labelled(i).findIndex((node) => node.dataset.label === part.dataset.label) : -1);
 
 // A diagram is one stop with its parts cycled by h/l; only search and annotation
 // jumps (chars) land on a character inside its text.
@@ -669,7 +922,7 @@ function setCursor(i, scroll = true, chars = false) {
   whole = isDiagram(cursor) && !chars;
   col = whole ? 0 : clampCol(cursor, wantCol);
   if (charAt(cursor, col) === SEP) col--;
-  if (!whole && lengthOf(cursor)) element = labelled().indexOf(partAt(cursor, col));
+  if (!whole && lengthOf(cursor)) element = partIndex(partAt(cursor, col));
   renderCursor(scroll);
 }
 
@@ -721,6 +974,7 @@ function rowRanges(a, b) {
 function renderCursor(scroll = true) {
   for (const node of doc.querySelectorAll(".cursor, .visual, .element")) node.classList.remove("cursor", "visual", "element", "no-char");
   const unit = units[cursor];
+  if (expandedDiagram && expandedDiagram.figure !== unit) closeExpandedDiagram(false);
   let selected = [];
   if (unit) {
     unit.classList.add("cursor");
@@ -730,8 +984,9 @@ function renderCursor(scroll = true) {
       if (visual === "line") selected = rowRanges(a, b);
       if (visual === "char") selected = [charRange(a, b)];
     }
-    labelled()[element]?.classList.add("element");
-    if (scroll) unit.scrollIntoView({ block: "nearest" });
+    const part = labelled()[element];
+    if (part) for (const node of partNodes(cursor, part.dataset.label)) node.classList.add("element");
+    if (scroll) reveal();
   }
   paint("dm-visual", selected);
   paint("dm-cursor", unit && !whole && lengthOf(cursor) ? [charRange(pos(), pos())] : []);
@@ -749,7 +1004,8 @@ function renderStatus() {
   $("pane").textContent = editing ? "NOTE" : pane === "doc" ? "DOC" : "NOTES";
   document.body.classList.toggle("pane-notes", pane === "notes");
   $("keys").textContent = editing ? editor.count + editor.prefix : count + prefix;
-  const label = labelled()[element]?.dataset.label;
+  const part = labelled()[element]?.dataset;
+  const label = part && partName({ element: part.label, title: part.text });
   $("position").textContent = units.length
     ? `Ln ${lineOf(cursor)}:${col + 1}${label ? ` · ${label}` : ""} · ${cursor + 1}/${units.length}` : "";
 }
@@ -877,7 +1133,7 @@ function vertical(delta) {
   cursor = i;
   wantCol = col = c;
   whole = isDiagram(i);
-  element = !whole && lengthOf(cursor) ? labelled().indexOf(partAt(cursor, col)) : -1;
+  element = !whole && lengthOf(cursor) ? partIndex(partAt(cursor, col)) : -1;
   renderCursor();
 }
 
@@ -929,7 +1185,9 @@ function startAnnotation(whole = false) {
       const part = partAt(a.i, a.col);
       if (part && a.i === b.i && part === partAt(b.i, b.col)) anchor.element = part.dataset.label;
     } else if (a.i === b.i && labelled(a.i)[element]) {
-      anchor.element = labelled(a.i)[element].dataset.label;
+      const { label, text } = labelled(a.i)[element].dataset;
+      anchor.element = label;
+      if (text) anchor.title = text; // the name survives edits to the text, so keep what was read
     }
     const values = a.i === b.i && isWidget(a.i) && widgetState.get(units[a.i].querySelector("iframe"));
     if (values && Object.keys(values).length) anchor.state = values;
@@ -960,7 +1218,11 @@ function deleteAnnotation(annotation) {
 // The annotation a key acts on: the active one in the panel, else the one under the cursor.
 function current() {
   if (pane === "notes") return annotations().find((a) => a.id === active);
-  const here = annotationsAt(lineOf(cursor));
+  let here = annotationsAt(lineOf(cursor));
+  if (isDiagram(cursor)) {
+    const label = labelled()[element]?.dataset.label;
+    here = here.filter(({ id, anchor }) => anchor.element === label || (id === active && (anchor.excerpt || !label)));
+  }
   return here.find((a) => a.id === active) || here[0];
 }
 
@@ -1014,7 +1276,7 @@ function clipText() {
     const quoted = (anchor.excerpt || (anchor.quote || []).join(" ")).replace(/\s+/g, " ").trim();
     const details = [
       anchor.outdated && "text since changed",
-      anchor.element && `diagram element: ${anchor.element}`,
+      anchor.element && `diagram element: ${anchor.element}${anchor.title ? ` "${anchor.title}"` : ""}`,
       anchor.state && `widget state: ${JSON.stringify(anchor.state)}`,
     ].filter(Boolean).join("; ");
     return `${n + 1}. ${anchor.start ? `\`${name}:${lines}\`` : "Whole document"}`
@@ -1066,13 +1328,15 @@ function runSearch(term) {
 }
 
 function jumpMatch(direction) {
-  if (!matches.length) { say(searchTerm ? `E486: Pattern not found: ${searchTerm}` : "no search", true); return; }
+  // Search stays inside a fullscreen figure.
+  const pool = expandedDiagram ? matches.filter((m) => m.i === cursor) : matches;
+  if (!pool.length) { say(searchTerm ? `E486: Pattern not found: ${searchTerm}` : "no search", true); return; }
   const here = pos();
   const after = (m) => m.i > here.i || (m.i === here.i && m.col > here.col);
-  const next = direction > 0 ? matches.find(after) ?? matches[0]
-    : [...matches].reverse().find((m) => m.i < here.i || (m.i === here.i && m.col < here.col)) ?? matches.at(-1);
+  const next = direction > 0 ? pool.find(after) ?? pool[0]
+    : [...pool].reverse().find((m) => m.i < here.i || (m.i === here.i && m.col < here.col)) ?? pool.at(-1);
   moveTo(next.i, next.col, true, true);
-  say(`/${searchTerm} [${matches.indexOf(next) + 1}/${matches.length}]`);
+  say(`/${searchTerm} [${pool.indexOf(next) + 1}/${pool.length}]`);
 }
 
 function openBar(kind) {
@@ -1106,6 +1370,7 @@ async function closeSession() {
 
 function printDocument() {
   if (!state) { say("No presentation is loaded", true); return; }
+  closeExpandedDiagram();
   say("Choose Save as PDF in the print dialog");
   window.print();
 }
@@ -1289,7 +1554,7 @@ function cycleElement(direction) {
   col = 0;
   if (!parts.length) { renderCursor(false); say("this diagram has no labelled parts"); return; }
   element = element < 0 ? (direction > 0 ? 0 : parts.length - 1) : (element + direction + parts.length) % parts.length;
-  renderCursor(false);
+  renderCursor();
 }
 
 function inspectSources() {
@@ -1382,6 +1647,7 @@ function normalKey(event) {
     count = ""; prefix = "";
     if (visual) endVisual();
     else if (panelOpen) collapsePanel();
+    else if (expandedDiagram) { if (element >= 0) { element = -1; whole = true; } else closeExpandedDiagram(); }
     else if (tocOpen) setToc(false);
     else if (element >= 0) element = -1;
     say("");
@@ -1663,31 +1929,11 @@ document.addEventListener("keydown", (event) => {
     if (event.key === "Escape" || event.key === "q") { event.preventDefault(); $("help").close(); }
     return;
   }
-  if (expandedDiagram) {
-    if (event.key === "Escape" || event.key === "f") {
-      event.preventDefault();
-      closeExpandedDiagram();
-    } else if (event.key === "Tab") {
-      const { figure } = expandedDiagram;
-      const controls = [...figure.querySelectorAll("button, iframe")];
-      const index = controls.indexOf(document.activeElement);
-      const nextIndex = index < 0 ? (event.shiftKey ? controls.length - 1 : 0)
-        : (index + (event.shiftKey ? -1 : 1) + controls.length) % controls.length;
-      event.preventDefault();
-      const next = controls[nextIndex];
-      if (!next) { doc.focus(); return; }
-      next.focus();
-      if (next.tagName === "IFRAME") next.contentWindow.postMessage({
-        demystify: true, type: "focus", last: event.shiftKey,
-      }, "*");
-    }
-    return;
-  }
   if (event.isComposing) return;
   if (compose && event.target === $("composer-input")) editorKey(event);
   else if (mode === "INSERT") insertKey(event);
   else if (mode === "COMMAND" || mode === "SEARCH") barKey(event);
-  else normalKey(event);
+  else if (!expandedDiagram || expandedKey(event)) normalKey(event);
 });
 
 $("command").addEventListener("input", () => { if (mode === "SEARCH") runSearch($("command").value); });
@@ -1725,7 +1971,12 @@ addEventListener("message", (event) => {
   const data = event.data;
   if (!frame || !data?.demystify) return;
   if (data.type === "height") {
-    if (data.expanded || expandedDiagram?.figure === frame.closest(".u")) return;
+    if (expandedDiagram?.figure === frame.closest(".u")) {
+      // A frame that reloaded while fullscreen has not been told yet.
+      if (!data.expanded) frame.contentWindow.postMessage({ demystify: true, type: "layout", expanded: true }, "*");
+      return;
+    }
+    if (data.expanded) return;
     frame.style.height = `${Math.min(2400, Math.max(40, Number(data.height) || 0))}px`;
     redrawMarks();
   } else if (data.type === "state" && data.state && typeof data.state === "object") {
@@ -1733,11 +1984,14 @@ addEventListener("message", (event) => {
   } else if (data.type === "escape") {
     leaveWidget(frame);
     if (expandedDiagram?.figure === frame.closest(".u")) closeExpandedDiagram();
+  } else if (data.type === "annotate") {
+    leaveWidget(frame);
+    startAnnotation();
   } else if (data.type === "expand" && !expandedDiagram) {
     const i = units.indexOf(frame.closest(".u"));
     if (i >= 0) { moveTo(i, 0, false); expandDiagram(units[i]); }
   } else if (data.type === "focus-boundary" && expandedDiagram?.figure === frame.closest(".u")) {
-    expandedDiagram.focusTarget.focus({ preventScroll: true });
+    doc.focus({ preventScroll: true });
   }
 });
 
@@ -1782,16 +2036,19 @@ function columnAt(i, point) {
 }
 
 // Annotations under the pointer: excerpts by their painted range, others by their unit.
-function annotationsAtPoint(unit, point) {
+function annotationsAtPoint(unit, point, part) {
   const ids = [];
   if (point?.node.nodeType === Node.TEXT_NODE) {
     for (const hit of excerptHits) {
       if (hit.range.isPointInRange(point.node, point.offset)) ids.push(hit.id);
     }
   }
-  if (unit.classList.contains("has-note")) {
+  if (part) {
+    const { label } = part.dataset;
+    for (const { id, anchor } of annotationsAt(Number(unit.dataset.line))) if (anchor.element === label && !anchor.excerpt) ids.push(id);
+  } else if (unit.classList.contains("has-note")) {
     const painted = new Set(excerptHits.map((hit) => hit.id));
-    for (const { id } of annotationsAt(Number(unit.dataset.line))) if (!painted.has(id)) ids.push(id);
+    for (const { id, anchor } of annotationsAt(Number(unit.dataset.line))) if (!painted.has(id) && !(anchor.element && isDiagram(units.indexOf(unit)))) ids.push(id);
   }
   return ids;
 }
@@ -1806,6 +2063,7 @@ doc.addEventListener("click", (event) => {
     jumpSource(citation.dataset.source);
     return;
   }
+  if (drag?.moved) return; // the end of a pan
   if (mode === "INSERT" || mode === "COMMAND" || mode === "SEARCH") return;
   if (compose) leaveInsert();
   const unit = event.target.closest(".u");
@@ -1819,16 +2077,16 @@ doc.addEventListener("click", (event) => {
   // A click on a diagram part's shape lands on that part's first character.
   if (at === null && part) at = unitIndex(index).nodes.find((n) => part.contains(n.node))?.start ?? null;
   moveTo(index, at ?? 0, false);
-  if (part && labelled(index).indexOf(part) !== element) { element = labelled(index).indexOf(part); renderCursor(false); }
+  if (part && partIndex(part, index) !== element) { element = partIndex(part, index); renderCursor(false); }
   if (event.shiftKey || visual) return;
   // Repeated clicks on overlapping annotations cycle through them.
-  const ids = annotationsAtPoint(unit, point);
+  const ids = annotationsAtPoint(unit, point, part);
   if (ids.length) activate(ids[(ids.indexOf(active) + 1) % ids.length]);
 });
 
 doc.addEventListener("mousemove", (event) => {
   const unit = event.target.closest(".u");
-  doc.classList.toggle("over-note", !!unit && annotationsAtPoint(unit, caretAt(event.clientX, event.clientY)).length > 0);
+  doc.classList.toggle("over-note", !!unit && annotationsAtPoint(unit, caretAt(event.clientX, event.clientY), event.target.closest("[data-label]")).length > 0);
 });
 
 addEventListener("beforeunload", (event) => { if (outbox.size) event.preventDefault(); });
