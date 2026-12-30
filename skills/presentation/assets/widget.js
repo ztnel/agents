@@ -66,6 +66,11 @@
   // Esc hands the keyboard back to the page's Vim keys.
   addEventListener("keydown", (event) => {
     if (event.key === "Escape") { event.preventDefault(); post({ type: "escape" }); }
+    if (!expanded && event.key === "o" && !event.ctrlKey && !event.metaKey && !event.altKey &&
+        !event.target.closest?.('textarea, select, [contenteditable]:not([contenteditable="false"]), input:not([type="range"]):not([type="checkbox"]):not([type="radio"]):not([type="button"])')) {
+      event.preventDefault();
+      post({ type: "expand" });
+    }
     if (expanded && event.key === "Tab") {
       const items = controls();
       if (!items.length || document.activeElement === (event.shiftKey ? items[0] : items.at(-1))) {

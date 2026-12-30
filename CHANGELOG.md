@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Fixed
+- `o` expands a clicked scene or widget without pressing `Esc` first.
+
 ## [0.7.0] - 2026-12-24
 
 ### Added

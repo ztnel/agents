@@ -270,6 +270,26 @@ class BrowserTest(unittest.TestCase):
         self.assertEqual(target.with_suffix(".md").read_text(), server.document.sign(SOURCE, ["weak-1"]))
         self.assertEqual(self.errors, [])
 
+    def test_o_expands_a_clicked_widget_without_leaving_it_first(self):
+        for browser in (self.browser, self.webkit):
+            context = browser.new_context(viewport={"width": 1200, "height": 900})
+            self.addCleanup(context.close)
+            page = context.new_page()
+            page.goto(f"{self.srv.origin}/#t=test-token")
+            frame = page.frame_locator(".u-widget iframe")
+            frame.locator("#position").click()
+            page.keyboard.press("o")
+            frame.locator("body.fullscreen").wait_for()
+            self.assertEqual(page.locator(".expanded-diagram").count(), 1)
+            page.keyboard.press("Escape")
+            self.assertEqual(page.locator(".expanded-diagram").count(), 0)
+            frame.locator("body").evaluate("""body => {
+              const input = document.createElement("input"); input.id = "free-text"; body.append(input);
+            }""")
+            frame.locator("#free-text").fill("o")
+            self.assertEqual(page.locator(".expanded-diagram").count(), 0)
+            context.close()
+
     def test_fullscreen_preserves_svg_and_widget_state_and_keeps_controls_visible(self):
         for browser in (self.browser, self.webkit):
             context = browser.new_context(viewport={"width": 1200, "height": 900})
