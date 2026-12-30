@@ -101,7 +101,7 @@ def _check_manifests() -> None:
 
 def _check_script_locks() -> None:
     presentation = REPO_ROOT / "skills" / "presentation" / "lib"
-    for script in [*FEEDBACK_SERVERS, presentation / "export_pdf.py", presentation / "check_page.py"]:
+    for script in [*FEEDBACK_SERVERS, presentation / "check_page.py"]:
         _run(["uv", "lock", "--check", "--script", str(script)])
 
 

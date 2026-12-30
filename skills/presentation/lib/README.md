@@ -43,7 +43,7 @@ Closure is the session's closed flag; it never implies approval.
 `Session` holds the rendered document, threads and agent presence behind one
 condition variable. A watcher re-renders on mtime change and relocates anchors.
 HTTP routes: `/api/state` (browser long-poll), `/api/comment`, `/api/close`,
-`/api/export`, and `/agent/{author,wait,read,post,presence,close}`. All require the
+and `/agent/{author,wait,read,post,presence,close}`. All require the
 `X-Token` header. `/widget/<hash>` serves a widget's HTML without the token,
 under a CSP with `sandbox allow-scripts` and no network sources; comments on a
 widget may carry its reported `state` (≤2000 chars of JSON).
@@ -53,7 +53,7 @@ widget may carry its reported `state` (≤2000 chars of JSON).
 `presentation.py open` and `check` render every figure from memory (all other requests are
 aborted), collects script errors with document line numbers, runs the scene
 engine's `audit()` and flags overlapping, clipped or tiny diagram text. Scenes
-and Mermaid diagrams are also captured in fullscreen. It shares Chromium with `export_pdf.py`.
+and Mermaid diagrams are also captured in fullscreen.
 
 The scene engine lives in `assets/scene.js` (spec validation, layout, routing,
 charts, steps, audit) and `assets/glyphs.js` (symbols). A symbol is
@@ -64,35 +64,22 @@ nets, and solves the wire currents from the parts' currents.
 
 `assets/mermaid.min.js` is the unmodified `dist/mermaid.min.js` of `mermaid@13.0.0`
 (licence in `mermaid.LICENSE`); only Mermaid frames load it. `assets/mermaid-view.js`
-sets the theme and reports syntax errors. HTML labels stay off because
-`foreignObject` would taint the canvas the PDF snapshot uses. To upgrade, run
+sets the theme and reports syntax errors. To upgrade, run
 `npm pack mermaid@<version>`, replace both files and run the browser tests.
 
-## `export_pdf.py`
+## Printing
 
-`:w` asks for an absolute PDF path and saves matching `.pdf` and `.md` files.
-The browser sends the displayed source and frozen diagram/widget DOM (computed
-styles, animated geometry, canvas images and current control values).
-SVG shape bounds become explicit user coordinates, retaining CSS geometry
-overrides and motion; the snapshot keeps the displayed, zoomed dimensions.
-The viewing browser rasterizes SVG (including inside widgets) so another engine
-cannot substitute its fonts. The local renderer handles the remaining inert DOM
-and builds the PDF. SVG stays interactive on the page; the PDF contains static
-images, not animated vectors. Scripts and network requests are disabled.
-Existing files require confirmation, and renderer
-failures leave them untouched. `:wq` closes only after a successful save.
-Install Chromium once:
-`uv run --script skills/presentation/lib/export_pdf.py --install`.
-The PEP 723 script and lock pin Playwright; ordinary browsing stays stdlib-only.
+`:w` opens the browser's print dialog online or offline. Choose Save as PDF and
+enable background graphics. `:wq` also opens the dialog but does not close the
+session: browsers cannot distinguish a completed print from cancellation.
+Native printing uses the browser's current rendering and settings.
 
 Run the browser regressions with
 `uv run --script skills/presentation/tests/test_browser.py`.
 They require Chromium and WebKit:
 `uv run --with playwright==1.66.1 python -m playwright install --with-deps chromium webkit`.
-They exercise the save dialog, actual PDF/Markdown output, per-shape geometry
-and current-frame image comparisons at several zooms and animation phases,
-clipboard yanks, claim badges, controls, fixed status placement, cursor motion
-preferences and disconnection.
+They exercise native printing, offline behavior, clipboard yanks, claim badges,
+controls, fixed status placement, cursor motion preferences and disconnection.
 Diagrams and widgets expand in place with `o` when selected.
 Escape restores the inline view; iframe controls and animation state survive.
 Widgets receive the layout change through `body.fullscreen`.

@@ -11,7 +11,6 @@ import unittest
 import urllib.error
 import urllib.request
 from pathlib import Path
-from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 import server  # noqa: E402
@@ -106,21 +105,6 @@ class ServerTest(unittest.TestCase):
             self.srv.session.listeners["call-1"]["expires"] = time.monotonic() - 1
         self.assertEqual(self.call("/api/state")["agent"]["state"], "offline")
 
-    def test_export_saves_displayed_source_and_pdf_as_a_pair_with_overwrite_gate(self):
-        target = self.dir / "saved.pdf"
-        body = {"path": str(target), "source": "# Displayed version\n",
-                "html": "<h1>Displayed version</h1>", "snapshots": []}
-        rendered = server.proc.BinaryCommandResult([], 0, b"%PDF-test", b"")
-        with patch.object(server.proc, "run_bytes", return_value=rendered) as run:
-            result = self.call("/api/export", body)
-            self.assertEqual(Path(result["markdown"]).read_text(), body["source"])
-            self.assertEqual(target.read_bytes(), b"%PDF-test")
-            self.assertIn(body["html"], run.call_args.kwargs["input_bytes"].decode())
-            self.assertTrue(self.call("/api/export", body)["exists"])
-            self.assertEqual(run.call_count, 1)
-            self.call("/api/export", {**body, "overwrite": True, "source": "Updated"})
-            self.assertEqual(target.with_suffix(".md").read_text(), "Updated")
-
     def edit(self, text):
         self.doc.write_text(text)
         self.srv.session.reload()
@@ -160,35 +144,11 @@ class ServerTest(unittest.TestCase):
         self.doc.write_text("# T\n\nNow edited.\n")
         self.assertEqual(session.claim("reopener")["authors"], ["reopener"])
 
-    def test_saved_markdown_carries_its_authors_into_a_new_session(self):
-        self.call("/agent/author", {"model": "Weak Model (v1), beta"})
-        source = self.call("/api/state")["source"]
-        rendered = server.proc.BinaryCommandResult([], 0, b"%PDF-test", b"")
-        body = {"path": str(self.dir / "saved.pdf"), "source": source, "html": "<p>x</p>", "snapshots": []}
-        with patch.object(server.proc, "run_bytes", return_value=rendered) as run:
-            self.call("/api/export", body)
-        self.assertEqual(json.loads(run.call_args.kwargs["input_bytes"])["authors"], ["Weak-Model-v1-beta"])
-        saved = self.dir / "saved.md"
-        self.assertEqual(saved.read_text(), source + "\n[//]: # (authors: Weak-Model-v1-beta)\n")
-        session = server.Session(saved, self.dir / "saved.json")
-        self.assertEqual(session.claim("strong-1")["authors"], ["Weak-Model-v1-beta", "strong-1"])
-        self.assertEqual(session.rendered.html, server.document.render(source).html)
-        self.assertEqual(server.document.sign(saved.read_text(), ["b"]).count("(authors:"), 1)
-
-    def test_export_failure_preserves_existing_files_and_rejects_bad_destinations(self):
-        target = self.dir / "saved.pdf"
-        target.write_bytes(b"old PDF")
-        target.with_suffix(".md").write_text("old Markdown")
-        body = {"path": str(target), "source": "new", "html": "<p>new</p>", "snapshots": [], "overwrite": True}
-        failed = server.proc.BinaryCommandResult([], 1, b"", b"renderer unavailable")
-        with patch.object(server.proc, "run_bytes", return_value=failed):
-            with self.assertRaises(urllib.error.HTTPError):
-                self.call("/api/export", body)
-        self.assertEqual(target.read_bytes(), b"old PDF")
-        self.assertEqual(target.with_suffix(".md").read_text(), "old Markdown")
-        for path in ("relative.pdf", str(self.dir / "bad.txt"), str(self.doc.with_suffix(".pdf"))):
-            with self.assertRaises(urllib.error.HTTPError):
-                self.call("/api/export", {**body, "path": path})
+    def test_existing_authorship_comment_is_retained_when_opening_a_document(self):
+        self.doc.write_text("# T\n\nText.\n\n[//]: # (authors: earlier-model)\n")
+        session = server.Session(self.doc, self.dir / "existing.json")
+        self.assertEqual(session.claim("reader")["authors"], ["earlier-model", "reader"])
+        self.assertNotIn("authors:", session.rendered.html)
 
     def test_unattached_server_exits_without_closing_the_session(self):
         srv = server.serve(self.doc, self.dir / "idle.json", "tok", idle=0.4)

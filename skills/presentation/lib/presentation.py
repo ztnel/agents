@@ -268,7 +268,7 @@ def audit(doc: Path, shots: Path) -> dict:
         failure = str(exc)[-1500:]
     if failure is not None:
         raise SkillError(f"cannot render the figures: {failure}",
-                         hint=f"install Chromium once: uv run --script {Path(__file__).with_name('export_pdf.py')} --install")
+                         hint="install Chromium once: uv run --with playwright==1.66.1 python -m playwright install chromium")
     checked = json.loads(result.stdout)
     ok = not any(f["errors"] or f["warnings"] for f in checked)
     if ok:

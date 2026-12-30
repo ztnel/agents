@@ -5,7 +5,6 @@
 # ///
 """Real-browser regressions: uv run --script skills/presentation/tests/test_browser.py."""
 
-import base64
 import importlib.util
 import json
 import os
@@ -67,10 +66,6 @@ const ctx = canvas.getContext('2d'); ctx.fillStyle = '#a371f7'; ctx.fillRect(20,
 [^1]: [Supporting source](https://example.com)
 """
 
-# Small text antialiases differently once rasterized: up to 0.94% of pixels on macOS and 1.1% on Linux.
-# A drawing shifted by 3px differs by 1.6% or more.
-RASTER_TOLERANCE = 0.015
-
 
 @unittest.skipUnless(importlib.util.find_spec("playwright"), "run this test with uv run --script")
 class BrowserTest(unittest.TestCase):
@@ -109,165 +104,33 @@ class BrowserTest(unittest.TestCase):
         self.widget = self.page.frame_locator(".u-widget iframe")
         self.widget.locator("#position").wait_for()
 
-    def capture(self, stub=True):
-        self.page.locator(".diagram-controls button").first.click()
-        self.page.locator(".u-diagram > svg").evaluate("(svg) => svg.setCurrentTime(1.5)")
-        self.widget.locator("#position").fill("450")
-        self.widget.locator("#enabled").check()
-        self.widget.locator("#enabled").press("Escape")
-        self.page.wait_for_function("() => document.activeElement.tagName !== 'IFRAME'")
-        target = self.directory / "exported.pdf"
-        if stub:
-            self.page.route("**/api/export", lambda route: route.fulfill(
-                json={"pdf": str(target), "markdown": str(target.with_suffix(".md"))}))
-        self.page.keyboard.type(":w")
-        self.page.keyboard.press("Enter")
-        self.page.locator("#save-path").fill(str(target))
-        requests = []
-        self.page.on("request", lambda request: requests.append(request)
-                     if request.url.endswith("/api/export") else None)
-        self.page.locator("#save-form button[type=submit]").click()
-        self.page.wait_for_function("""() => !document.getElementById('save-dialog').open ||
-            !document.getElementById('save-error').hidden""", timeout=120000)
-        self.assertTrue(self.page.locator("#save-error").is_hidden(),
-                        self.page.locator("#save-error").text_content())
-        return requests[-1].post_data_json
-
-    def assert_snapshot_matches(self, item, locator, tolerance=0.005, edge_tolerance=1):
-        actual = locator.screenshot()
-        rect = locator.bounding_box()
-        context = self.browser.new_context(java_script_enabled=False)
-        try:
-            frozen = context.new_page()
-            frozen.set_viewport_size({"width": item["width"], "height": item["height"]})
-            frozen.set_content('<body style="margin:0;background:#161b22">' + item["html"])
-            if frozen.locator("body > svg").count():
-                geometry = """(svg) => {
-                  const root = svg.getBoundingClientRect();
-                  return [...svg.querySelectorAll('rect,circle,ellipse,path')]
-                    .filter(n => !n.closest('defs')).map(n => {
-                      const r = n.getBoundingClientRect();
-                      return [(r.x-root.x)/root.width, (r.y-root.y)/root.height,
-                        r.width/root.width, r.height/root.height];
-                    });
-                }"""
-                live_geometry = locator.evaluate(geometry)
-                frozen_geometry = frozen.locator("body > svg").evaluate(geometry)
-                self.assertEqual(len(live_geometry), len(frozen_geometry))
-                for live, saved in zip(live_geometry, frozen_geometry):
-                    for a, b in zip(live, saved):
-                        self.assertAlmostEqual(a, b, delta=0.0001)
-            expected = frozen.screenshot()
-            difference = self.page.evaluate("""async ([a, b, width, height, offsetX, offsetY, edge]) => {
-              async function pixels(src, x = 0, y = 0) {
-                const image = new Image(); image.src = 'data:image/png;base64,' + src; await image.decode();
-                const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height;
-                const ctx = canvas.getContext('2d'); ctx.drawImage(image, -x, -y);
-                return ctx.getImageData(0, 0, width, height).data;
-              }
-              // Element screenshots round their clipping bounds outwards to whole pixels.
-              const x = await pixels(a, offsetX, offsetY), y = await pixels(b);
-              let changed = 0;
-              for (let i = 0; i < x.length; i += 4) {
-                const px = (i/4) % width, py = Math.floor(i/4/width);
-                let nearest = Infinity;
-                for (let dy=-edge; dy<=edge; dy++) for (let dx=-edge; dx<=edge; dx++) {
-                  const nx=px+dx, ny=py+dy;
-                  if (nx<0 || nx>=width || ny<0 || ny>=height) continue;
-                  const j=(ny*width+nx)*4;
-                  nearest=Math.min(nearest, Math.abs(x[i]-y[j])+Math.abs(x[i+1]-y[j+1])+Math.abs(x[i+2]-y[j+2]));
-                }
-                if (nearest>60) changed++;
-              }
-              return changed / (x.length / 4);
-            }""", [base64.b64encode(actual).decode(), base64.b64encode(expected).decode(),
-                   item["width"], item["height"], round(rect["x"] % 1), round(rect["y"] % 1),
-                   edge_tolerance])
-            self.assertLess(difference, tolerance, "snapshot differs from the displayed frame")
-        finally:
+    def test_native_print_works_offline_without_closing_the_session(self):
+        for browser in (self.browser, self.webkit):
+            context = browser.new_context(viewport={"width": 1200, "height": 900})
+            self.addCleanup(context.close)
+            page = context.new_page()
+            page.add_init_script("window.printCalls = 0; window.print = () => { window.printCalls++; };")
+            page.goto(f"{self.srv.origin}/#t=test-token")
+            page.frame_locator(".u-widget iframe").locator("#position").wait_for()
+            context.set_offline(True)
+            self.srv.session.post({"document": True, "content": "Poll again"}, "human")
+            page.wait_for_selector("#error:not([hidden])")
+            for command in (":w", ":wq"):
+                page.keyboard.type(command)
+                page.keyboard.press("Enter")
+            self.assertEqual(page.evaluate("window.printCalls"), 2)
+            self.assertFalse(self.srv.session.closed)
+            self.assertEqual(page.locator("#message").text_content(), "Use :q to close after printing")
             context.close()
 
-    def test_freezes_smil_motion_canvas_and_widget_values_without_replaying_scripts(self):
-        payload = self.capture()
-        self.assertEqual(payload["source"], SOURCE)
-        self.assertEqual(len(payload["snapshots"]), 2)
-        self.assertNotIn("<iframe", payload["html"])
-        self.assertNotIn("diagram-controls", payload["html"])
-        svg, widget = payload["snapshots"]
-        self.assertNotIn("<animate", svg["html"])
-        self.assertIn("data:image/png", svg["html"])
-        geometry = self.page.locator(".u-diagram > svg").evaluate("(svg) => presentationFreeze(svg)")
-        self.assertIn('viewBox="15 0 640 120"', geometry["html"])
-        self.assertIn('gradientUnits="userSpaceOnUse"', geometry["html"])
-        self.assertNotIn("<script", widget["html"])
-        self.assertNotIn("<svg", widget["html"])
-        self.assertIn('value="450"', widget["html"])
-        self.assertIn('checked=""', widget["html"])
-        self.assertIn("data:image/png", widget["html"])
-
-        for item, locator in zip(payload["snapshots"],
-                                 [self.page.locator(".u-diagram > svg"), self.widget.locator("body")]):
-            self.assert_snapshot_matches(item, locator)
-        self.assertEqual(self.errors, [])
-
-    def test_cooling_svg_keeps_geometry_css_overrides_and_motion_when_zoomed(self):
-        drawing = (Path(__file__).parent / "fixtures" / "cooling-loop.svg").read_text()
-        drawing = drawing.replace('<ellipse cx="450"', '<ellipse style="cx:480px;rx:42px" cx="450"')
-        drawing = drawing.replace('style="fill:#e6edf3"', 'style="fill:#e6edf3;r:7px"')
-        self.doc.write_text("# Cooling loop\n\n```svg\n" + drawing + "\n```\n")
-        svg = self.page.locator('.u-diagram > svg[viewBox="0 0 900 470"]')
-        svg.wait_for()
-        svg.evaluate("(svg) => svg.pauseAnimations()")
-        self.page.locator("#marks").evaluate("(node) => node.style.visibility = 'hidden'")
-        self.assertEqual(svg.locator("ellipse").evaluate("(node) => node.getBBox().width"), 84)
-        for zoom in (0.8, 1, 1.25, 2):
-            self.page.evaluate("(zoom) => document.body.style.zoom = zoom", zoom)
-            for time in (0.75, 2.4, 5.9):
-                with self.subTest(zoom=zoom, time=time):
-                    svg.evaluate("(svg, time) => svg.setCurrentTime(time)", time)
-                    frozen = svg.evaluate("(svg) => presentationFreeze(svg)")
-                    self.assert_snapshot_matches(frozen, svg)
-                    item = svg.evaluate("(svg) => presentationSnapshot(svg)")
-                    self.assert_snapshot_matches(item, svg, tolerance=RASTER_TOLERANCE)
-        self.assertEqual(self.errors, [])
-
-    def test_webkit_svg_is_rasterized_before_reaching_chromium(self):
-        context = self.webkit.new_context(viewport={"width": 1200, "height": 900})
-        self.addCleanup(context.close)
-        self.page = context.new_page()
-        self.page.on("pageerror", lambda error: self.errors.append(str(error)))
-        self.page.goto(f"{self.srv.origin}/#t=test-token")
-        drawing = (Path(__file__).parent / "fixtures" / "cooling-loop.svg").read_text()
-        self.doc.write_text("# Cooling loop\n\n```svg\n" + drawing + "\n```\n")
-        svg = self.page.locator('.u-diagram > svg[viewBox="0 0 900 470"]')
-        svg.wait_for()
-        svg.evaluate("(svg) => svg.pauseAnimations()")
-        self.page.locator("#marks").evaluate("(node) => node.style.visibility = 'hidden'")
-        for zoom in (0.8, 1, 1.25, 2):
-            self.page.evaluate("(zoom) => document.body.style.zoom = zoom", zoom)
-            for time in (0.75, 2.4, 5.9):
-                with self.subTest(zoom=zoom, time=time):
-                    svg.evaluate("(svg, time) => svg.setCurrentTime(time)", time)
-                    item = svg.evaluate("(svg) => presentationSnapshot(svg)")
-                    self.assertIn("data:image/png", item["html"])
-                    self.assertNotIn("<svg", item["html"])
-                    self.assert_snapshot_matches(item, svg, tolerance=RASTER_TOLERANCE, edge_tolerance=2)
-        self.assertEqual(self.errors, [])
-
-    def test_writes_real_pdf_and_matching_markdown_through_save_dialog(self):
-        authors = self.page.locator("#authors")
-        self.assertTrue(authors.is_hidden())
-        self.srv.session.claim("weak-1")
-        authors.get_by_text("authored by weak-1", exact=True).wait_for()
-        title, mark = self.page.locator("#title").bounding_box(), authors.bounding_box()
-        self.assertGreaterEqual(mark["x"], title["x"] + title["width"])
-        self.assertLess(mark["y"], title["y"] + title["height"])
-        self.assertNotIn("authored by", self.page.locator("#doc").inner_text())
-        self.capture(stub=False)
-        target = self.directory / "exported.pdf"
-        self.assertTrue(target.read_bytes().startswith(b"%PDF-"))
-        self.assertIn(b"/Subtype /Image", target.read_bytes())
-        self.assertEqual(target.with_suffix(".md").read_text(), server.document.sign(SOURCE, ["weak-1"]))
+    def test_native_pdf_print_preserves_authorship_and_live_widgets(self):
+        self.srv.session.claim("model-1")
+        self.page.get_by_text("authored by model-1", exact=True).first.wait_for()
+        self.page.emulate_media(media="print")
+        self.assertTrue(self.page.locator("#print-authors").is_visible())
+        self.assertTrue(self.widget.locator("#dot").is_visible())
+        pdf = self.page.pdf(print_background=True)
+        self.assertTrue(pdf.startswith(b"%PDF-"))
         self.assertEqual(self.errors, [])
 
     def test_o_expands_a_clicked_widget_without_leaving_it_first(self):
@@ -492,7 +355,7 @@ class BrowserTest(unittest.TestCase):
         self.assertGreater(samples, 100)
         self.assertLessEqual(samples, width + 1)
 
-    def test_mermaid_is_themed_fills_fullscreen_and_reaches_the_pdf_snapshot(self):
+    def test_mermaid_is_themed_and_fills_fullscreen(self):
         self.doc.write_text("# Sequence\n\n```mermaid Handshake\nsequenceDiagram\n  autonumber\n"
                             "  A->>B: SYN\n  Note over A,B: a note\n```\n")
         for browser in (self.browser, self.webkit):
@@ -509,8 +372,6 @@ class BrowserTest(unittest.TestCase):
                 fill = "(node) => getComputedStyle(node).fill"
                 self.assertEqual(frame.locator("text.noteText").evaluate(fill), "rgb(230, 237, 243)")
                 self.assertEqual(frame.locator("text.sequenceNumber").evaluate(fill), "rgb(13, 17, 23)")
-                item = frame.locator("body").evaluate("(body) => presentationSnapshot(body)")
-                self.assert_snapshot_matches(item, frame.locator("body"), tolerance=RASTER_TOLERANCE)
                 inline = svg.bounding_box()["height"]
                 page.locator("figure.u-widget figcaption").click()
                 page.keyboard.press("o")

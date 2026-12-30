@@ -233,12 +233,6 @@ def split_authors(source: str) -> tuple[str, list[str]]:
     return source[:found.start()] + "\n", [name for name in re.split(r"\s*,\s*", found[1].strip()) if name]
 
 
-def sign(source: str, authors: list[str]) -> str:
-    """Return *source* ending in exactly one authors comment, or none when nobody is credited."""
-    body = split_authors(source)[0]
-    return f"{body.rstrip()}\n\n[//]: # (authors: {', '.join(authors)})\n" if authors else source
-
-
 def render(source: str) -> Rendered:
     """Render the supported Markdown subset to HTML plus its ordered unit list."""
     source = split_authors(source.replace("\r\n", "\n").replace("\r", "\n"))[0]

@@ -1,5 +1,4 @@
-// Draws the page's one Mermaid diagram in the presentation theme. Labels stay SVG text: HTML labels
-// (foreignObject) would taint the canvas the PDF snapshot is made from.
+// Draws the page's one Mermaid diagram in the presentation theme.
 (() => {
   const stage = document.querySelector(".mermaid");
   const holder = document.getElementById("source");

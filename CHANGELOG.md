@@ -5,10 +5,14 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Changed
+- `:w` opens the browser's print dialog, also when the server is offline.
 - Scene charts redraw fewer points, so heavy pages animate more smoothly.
 
 ### Fixed
 - `o` expands a clicked scene or widget without pressing `Esc` first.
+
+### Removed
+- Saving Markdown beside the PDF, and the server-side PDF export.
 
 ## [0.7.0] - 2026-12-24
 
