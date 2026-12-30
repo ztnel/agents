@@ -1,18 +1,14 @@
 #!/usr/bin/env python3
-"""presentation — open a document and converse with the human on it.
+"""presentation — show the human a document they can annotate.
 
-    presentation.py open <doc.md> --model M [--no-browser | --browser] [--restart]
-    presentation.py wait  <doc.md> --model M [--timeout 120]
-    presentation.py read  <doc.md>
-    presentation.py reply <doc.md> --model M --thread T (--body TEXT | --body-file F)
-    presentation.py ask   <doc.md> --model M (--line N [--end N] [--element L | --text T] | --document) --body TEXT
+    presentation.py open  <doc.md> --model M [--no-browser | --browser] [--restart]
     presentation.py check <doc.md> [--shots DIR]
     presentation.py close <doc.md>
     presentation.py list
 
-Outputs JSON on stdout. ``open`` checks every figure, refuses the page while one has an error, and
-returns pending comments. It reuses a running server for the same document; a browser tab opens only
-when it starts a server, and ``--browser`` opens another.
+Outputs JSON on stdout. ``open`` checks every figure and refuses the page while one has an error.
+It reuses a running server for the same document; a browser tab opens only when it starts a server,
+and ``--browser`` opens another. Annotations reach the agent when the human pastes ``:clip``.
 """
 
 from __future__ import annotations
@@ -39,10 +35,7 @@ from skillkit.errors import SkillError, UsageError  # noqa: E402
 import document  # noqa: E402
 import server  # noqa: E402
 
-# Preserve saved conversations and running sessions from before the skill split.
 STATE = ("demystify",)
-#: Marker asking the server to open a tab once an agent waits.
-BROWSER = "browser.pending"
 
 
 def session_dir(doc: Path, create: bool = False) -> Path:
@@ -128,7 +121,6 @@ def cmd_open(args) -> dict:
             reused = False
         if not reused:
             (directory / "session.json").unlink(missing_ok=True)
-            (directory / BROWSER).unlink(missing_ok=True)
             pid = proc.detach([sys.executable, str(Path(__file__).resolve()), "serve", str(doc)],
                               directory / "server.log")
             deadline = time.monotonic() + 10
@@ -144,10 +136,9 @@ def cmd_open(args) -> dict:
     reconnects = previous is not None and previous["port"] == meta["port"]
     tab = bool(args.browser or not (reused or reconnects or args.no_browser))
     if tab:
-        (directory / BROWSER).touch()
-    pending = call(meta, "/agent/read")["pending"]
+        webbrowser.open(url(meta))
     return {"opened": True, "doc": str(doc), "url": url(meta), "reused": reused, "pid": meta["pid"],
-            "authors": authors, "tab": tab, "check": checked, "pending": pending}
+            "authors": authors, "tab": tab, "check": checked}
 
 
 def cmd_serve(args) -> None:
@@ -169,64 +160,16 @@ def cmd_serve(args) -> None:
         tmp.replace(target)
 
     try:
-        srv = server.serve(doc, directory / "threads.json", token, port, ready=ready)
+        srv = server.serve(doc, directory / "annotations.json", token, port, ready=ready)
     except OSError:  # the old port was taken meanwhile; open will start a new tab
         token = server.new_token()
-        srv = server.serve(doc, directory / "threads.json", token, ready=ready)
-    def reveal() -> None:
-        try:
-            (directory / BROWSER).unlink()
-        except FileNotFoundError:
-            return
-        webbrowser.open(f"http://127.0.0.1:{srv.server_port}/#t={token}")
-
-    srv.session.on_listen = reveal
+        srv = server.serve(doc, directory / "annotations.json", token, ready=ready)
     try:
         srv.serve_forever()
     finally:
         meta = load(doc)
         if meta and meta.get("pid") == os.getpid():
             (directory / "session.json").unlink(missing_ok=True)
-
-
-def body_text(args) -> str:
-    if args.body_file:
-        return Path(args.body_file).read_text(encoding="utf-8")
-    if args.body:
-        return args.body
-    raise UsageError("provide --body or --body-file")
-
-
-def cmd_wait(args) -> dict:
-    doc = resolve(args.doc)
-    meta = load(doc)
-    if not healthy(meta):
-        store = paths.read_json(session_dir(doc) / "threads.json")
-        if isinstance(store, dict) and store.get("closed"):
-            return {"status": "closed", "pending": []}
-        meta = running(doc)
-    query = urllib.parse.urlencode({"model": args.model, "timeout": args.timeout})
-    return call(meta, f"/agent/wait?{query}", timeout=args.timeout + 15)
-
-
-def cmd_read(args) -> dict:
-    return call(running(resolve(args.doc)), "/agent/read")
-
-
-def cmd_reply(args) -> dict:
-    return call(running(resolve(args.doc)), "/agent/post",
-                {"thread": args.thread, "model": args.model, "content": body_text(args)})
-
-
-def cmd_ask(args) -> dict:
-    body = {"model": args.model, "content": body_text(args)}
-    if args.document:
-        body["document"] = True
-    elif args.line:
-        body.update(start=args.line, end=args.end or args.line, element=args.element, excerpt=args.text)
-    else:
-        raise UsageError("provide --line N or --document")
-    return call(running(resolve(args.doc)), "/agent/post", body)
 
 
 def cmd_check(args) -> dict:
@@ -298,7 +241,7 @@ def cmd_list(_args) -> dict:
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="presentation.py", description=__doc__.split("\n")[0])
     sub = p.add_subparsers(dest="command", required=True)
-    for name in ("open", "serve", "wait", "read", "reply", "ask", "check", "close"):
+    for name in ("open", "serve", "check", "close"):
         s = sub.add_parser(name)
         s.add_argument("doc")
         if name == "open":
@@ -307,23 +250,10 @@ def parser() -> argparse.ArgumentParser:
             browser.add_argument("--browser", action="store_true", help="open a tab even if the server is already running")
             s.add_argument("--restart", action="store_true",
                            help="replace a running server on the same port and token, so open tabs reconnect")
-        if name in ("open", "wait", "reply", "ask"):
+        if name == "open":
             s.add_argument("--model", required=True, help="your concrete model id, e.g. claude-opus-4.8")
         if name == "check":
             s.add_argument("--shots", help="directory for screenshots")
-        if name == "wait":
-            s.add_argument("--timeout", type=int, default=120)
-        if name in ("reply", "ask"):
-            s.add_argument("--body")
-            s.add_argument("--body-file")
-        if name == "reply":
-            s.add_argument("--thread", required=True)
-        if name == "ask":
-            s.add_argument("--line", type=int)
-            s.add_argument("--end", type=int)
-            s.add_argument("--element")
-            s.add_argument("--text", help="exact phrase on those lines to anchor to")
-            s.add_argument("--document", action="store_true")
     sub.add_parser("list")
     return p
 

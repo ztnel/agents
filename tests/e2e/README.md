@@ -8,7 +8,7 @@ uv run --project skills/_lib python tests/e2e/run_e2e.py
 
 Watch a run with the `tmux -L <socket> attach` command it prints. Requires tmux, tuicr 0.28+ and uv.
 
-No model is called. Every PR runs it through `test_e2e_fake.py`, which checks that the feedback servers, launchers, ledger and commit helper work together. It does not check that a real model follows the workflow.
+No model is called. Every PR runs it through `test_e2e_fake.py`, which checks that the feedback server, launchers, ledger and commit helper work together. It does not check that a real model follows the workflow.
 
 ## Isolation
 
@@ -20,7 +20,6 @@ Each run gets a temp root with its own `XDG_STATE_HOME` and `XDG_DATA_HOME`, a b
 
 - `fixture`: the base repo
 - `prompt`: the human's request
-- `presentation`: one brief comment
 - `tuicr`: one step per review round, either a `comment` or `approve`
 - `expect`: the oracle's inputs
 - `fake.rounds`: the scripted agent's solution per round

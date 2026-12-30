@@ -63,8 +63,7 @@ Set `SKILLS_ROOT` to override the location when a skill is vendored elsewhere.
 
 ## Review-feedback contract
 
-`feedback.py` is the one contract behind every skill-owned review MCP server
-(`tuicr-feedback`, `presentation-feedback`): wire models, a durable SQLite
+`feedback.py` is the contract behind the `tuicr-feedback` MCP server: wire models, a durable SQLite
 inbox, and the common tools `read_review`, `receive_feedback`,
 `acknowledge_feedback`, `reply` and `wait_for_feedback`. A skill adds only its
 `connect_review` tool and a `Connector`. One outstanding batch per review

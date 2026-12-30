@@ -81,8 +81,6 @@ def check(scenario: dict, box: sandbox.Sandbox, human: Human, outcome: dict, wor
         failures.append("agent never replied to the tuicr comment")
     if human.report["unanswered"]:
         failures.append(f"unanswered comments: {human.report['unanswered']}")
-    if not human.report["presentation_closed"]:
-        failures.append("design brief was never presented and agreed")
     if outcome["timed_out"]:
         failures.append("run timed out")
     return failures
@@ -117,7 +115,7 @@ def main() -> int:
     tmux = Tmux(f"agents-e2e-{os.getpid()}")
     agent_log = work / "agent.log"
     command = shlex.join([sys.executable, str(HERE / "fake_agent.py"), "--scenario", str(scenario_path),
-                          "--repo", str(box.repo), "--work", str(work)])
+                          "--repo", str(box.repo)])
     command += f" 2>&1 | tee {shlex.quote(str(agent_log))}"
     subprocess.run(["tmux", "-L", tmux.socket, "-f", "/dev/null", "new-session", "-d", "-s", "e2e", "-x", "200",
                     "-y", "50", "-n", AGENT_WINDOW, "-c", str(box.repo),
@@ -125,7 +123,7 @@ def main() -> int:
     tmux.run("set-option", "-t", f"e2e:{AGENT_WINDOW}", "remain-on-exit", "on")
     log(f"run in {root}; watch: tmux -L {tmux.socket} attach")
 
-    human = Human(scenario, box.repo, root / "state", tmux, AGENT_WINDOW, log)
+    human = Human(scenario, box.repo, tmux, AGENT_WINDOW, log)
     outcome = {"model": MODEL, "timed_out": False}
     start = time.monotonic()
     failures = ["harness raised before the oracle ran"]

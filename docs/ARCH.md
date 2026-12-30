@@ -70,7 +70,7 @@ setting has no effect on these commits.
 
 ## Presentation and human alignment
 
-`presentation` owns local Markdown display, anchored comments, agent replies,
+`presentation` owns local Markdown display, annotations,
 live updates and PDF export. It is standalone and has no teaching, development
 or approval policy.
 

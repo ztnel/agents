@@ -9,15 +9,6 @@
         "${CLAUDE_PLUGIN_ROOT}/skills/tuicr/lib/feedback_server.py"
       ]
     },
-    "presentation-feedback": {
-      "command": "uv",
-      "args": [
-        "run",
-        "--frozen",
-        "--script",
-        "${CLAUDE_PLUGIN_ROOT}/skills/presentation/lib/feedback_server.py"
-      ]
-    },
     "github": {
       "type": "http",
       "url": "https://api.githubcopilot.com/mcp/",

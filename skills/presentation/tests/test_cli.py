@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise the moved entry point and preservation of saved conversations."""
+"""Exercise the entry point and preservation of saved annotations."""
 
 import json
 import os
@@ -50,40 +50,21 @@ class PresentationCliTest(unittest.TestCase):
             self.addCleanup(presentation.proc.terminate, opened["pid"])
             self.assertTrue(opened["tab"])
             self.assertFalse(self.cli("open", str(self.doc), "--model", "test-model")["tab"])
-            self.cli("wait", str(self.doc), "--model", "test-model", "--timeout", "1")
         self.assertEqual(opened_log.read_text().split(), [opened["url"]])
 
-    def test_moved_cli_reuses_and_reopens_saved_conversation(self):
+    def test_reopening_resumes_saved_annotations(self):
         opened = self.open()
         reused = self.cli("open", str(self.doc), "--model", "test-model", "--no-browser")
         self.assertTrue(reused["reused"])
         self.assertEqual(opened["url"], reused["url"])
-
-        meta = presentation.load(self.doc)
-        posted = presentation.call(meta, "/api/comment", {
-            "start": 3, "end": 3, "content": "Clarify the outcome.",
-        })
-        feedback = self.cli("wait", str(self.doc), "--model", "test-model", "--timeout", "1")
-        self.assertEqual(feedback["status"], "feedback")
-        self.assertEqual(feedback["pending"][0]["context"], "Proposed outcome.")
-        reopened = self.cli("open", str(self.doc), "--model", "test-model", "--no-browser")
-        self.assertEqual(reopened["pending"], feedback["pending"])
-        self.cli("reply", str(self.doc), "--model", "test-model",
-                 "--thread", posted["thread"], "--body", "This is a proposal, not approval.")
-        self.assertEqual(self.cli("read", str(self.doc))["pending"], [])
-
-        store = presentation.session_dir(self.doc) / "threads.json"
-        self.assertIn("demystify", store.parts)
+        presentation.call(presentation.load(self.doc), "/api/annotations", {"changes": [
+            {"id": "a1", "note": "Clarify.", "anchor": {"start": 3, "end": 3, "quote": ["Proposed outcome."]}}]})
         self.cli("close", str(self.doc))
-        self.assertTrue(json.loads(store.read_text())["closed"])
         presentation.proc.terminate(opened["pid"])
-        closed = self.cli("wait", str(self.doc), "--model", "test-model", "--timeout", "1")
-        self.assertEqual(closed["status"], "closed")
-
         self.open()
-        resumed = self.cli("read", str(self.doc))
-        self.assertEqual(resumed["threads"][0]["id"], posted["thread"])
-        self.assertEqual(len(resumed["threads"][0]["messages"]), 2)
+        state = presentation.call(presentation.load(self.doc), "/api/state")
+        self.assertEqual([a["note"] for a in state["annotations"]], ["Clarify."])
+        self.assertFalse(state["closed"])
         self.cli("close", str(self.doc))
 
     def test_open_refuses_an_invalid_document_without_starting_a_server(self):

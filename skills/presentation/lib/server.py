@@ -1,9 +1,8 @@
 """Loopback, token-protected HTTP server for one presentation session.
 
 One process serves one Markdown document. The browser long-polls ``/api/state``
-for document and conversation changes; agents long-poll ``/agent/wait`` for
-human comments. Conversations persist as JSON beside the session metadata, so
-reopening the same document resumes them.
+for document changes and stores the human's annotations, which persist as JSON
+beside the session metadata so reopening the document resumes them.
 """
 
 from __future__ import annotations
@@ -12,13 +11,9 @@ import hashlib
 import hmac
 import json
 import re
-import select
 import secrets
-import socket
 import threading
 import time
-import uuid
-from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -32,13 +27,10 @@ STATIC = {"/app.js": "text/javascript", "/style.css": "text/css", "/favicon.svg"
           "/glyphs.js": "text/javascript", "/schematic.js": "text/javascript",
           "/scene.js": "text/javascript",
           "/mermaid.min.js": "text/javascript", "/mermaid-view.js": "text/javascript"}
-MAX_BODY = 256 * 1024
-MAX_MESSAGE = 8000
-MAX_EXCERPT = 2000
-MAX_STATE = 2000
-WAIT_MAX = 300
+MAX_BODY = 4 * 1024 * 1024  # an offline page sends its backlog, with quotes, in one request
+MAX_NOTE = 8000
 STATE_WAIT = 25
-#: Exit after this long with no tab, bridge or agent request; threads persist, `open` resumes.
+#: Exit after this long with no open tab; annotations persist, `open` resumes.
 IDLE_EXIT = 900
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
        "connect-src 'self'; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
@@ -56,16 +48,24 @@ class RequestError(Exception):
     pass
 
 
-def now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
-
-
-def _text(value, name: str) -> str:
-    if not isinstance(value, str) or not value.strip():
-        raise RequestError(f"{name} must be a non-empty string")
-    if len(value) > MAX_MESSAGE:
-        raise RequestError(f"{name} exceeds {MAX_MESSAGE} characters")
-    return value.strip()
+def _annotation(entry) -> dict:
+    """Validate one annotation from the page. A null note deletes it."""
+    if not isinstance(entry, dict) or not isinstance(entry.get("id"), str) or not entry["id"]:
+        raise RequestError("each change needs an id")
+    note = entry.get("note")
+    if note is None:
+        return {"id": entry["id"], "note": None}
+    if not isinstance(note, str) or not note.strip() or len(note) > MAX_NOTE:
+        raise RequestError(f"note must be a non-empty string of at most {MAX_NOTE} characters")
+    anchor = entry.get("anchor")
+    if not isinstance(anchor, dict):
+        raise RequestError("annotation needs an anchor")
+    if not all(isinstance(anchor.get(key), int) for key in ("start", "end")):
+        raise RequestError("anchor needs integer start and end source lines")
+    quote = anchor.get("quote")
+    if not isinstance(quote, list) or not all(isinstance(text, str) for text in quote):
+        raise RequestError("anchor needs the quoted source lines")
+    return {"id": entry["id"], "note": note, "anchor": anchor}
 
 
 def author_id(model: str) -> str:
@@ -74,7 +74,7 @@ def author_id(model: str) -> str:
 
 
 class Session:
-    """Document, threads and agent presence, guarded by one condition variable."""
+    """Document and annotations, guarded by one condition variable."""
 
     def __init__(self, doc: Path, store: Path) -> None:
         self.doc, self.store = doc, store
@@ -84,30 +84,21 @@ class Session:
         self.rendered = document.Rendered("", "", [])
         self.source = ""
         self.error = ""
-        self.waiters: dict[str, int] = {}
-        self.listeners: dict[str, dict] = {}
-        self.last_agent: dict | None = None
         data = json.loads(store.read_text()) if store.exists() else {}
-        self.threads: list[dict] = data.get("threads", [])
+        self.annotations: list[dict] = data.get("annotations", [])
         #: Models credited with the document, in order of first contribution.
         self.authors: list[str] = data.get("authors", [])
         self.editor: str | None = data.get("editor")
         #: Source hash when an agent last identified itself; a later difference is unclaimed work.
         self.claimed: str | None = data.get("claimed")
-        legacy = bool(data) and "authors" not in data
         self.closed = False
-        #: Called as an agent starts waiting; reveals a surface held back until then.
-        self.on_listen = lambda: None
         self.reload()
-        if legacy:  # written before authorship was recorded: leave it unattributed
-            self.claimed = self._digest()
-            self._save()
 
     # -- persistence -------------------------------------------------------
     def _save(self) -> None:
         tmp = self.store.with_suffix(".tmp")
         tmp.write_text(json.dumps({
-            "threads": self.threads, "closed": self.closed, "authors": self.authors,
+            "annotations": self.annotations, "closed": self.closed, "authors": self.authors,
             "editor": self.editor, "claimed": self.claimed}, indent=1))
         tmp.replace(self.store)
 
@@ -131,7 +122,7 @@ class Session:
         with self.cond:
             if self._digest() != self.claimed:
                 self._credit(author_id(model))
-            self._seen(model, "waiting")
+            self.claimed = self._digest()
             self._save()
             self._bump()
             return {"authors": self.authors}
@@ -157,10 +148,11 @@ class Session:
                 self.source = source
                 for name in document.split_authors(source)[1]:
                     self._credit(author_id(name))
-                if changed:
+                if changed and self.editor:
                     self._credit(self.editor)
-            for thread in self.threads:
-                thread["anchor"] = document.relocate(thread["anchor"], rendered.units)
+                    self.claimed = self._digest()
+            for annotation in self.annotations:
+                annotation["anchor"] = document.relocate(annotation["anchor"], rendered.units)
             self._save()
             self._bump()
         return True
@@ -168,180 +160,35 @@ class Session:
     def watch(self, stop: threading.Event) -> None:
         while not stop.wait(0.4):
             self.reload()
-            with self.cond:
-                expired = [key for key, value in self.listeners.items() if value["expires"] <= time.monotonic()]
-                for key in expired:
-                    del self.listeners[key]
-                if expired:
-                    self._bump()
 
-    # -- conversation ------------------------------------------------------
-    def _thread(self, thread_id: str) -> dict:
-        for thread in self.threads:
-            if thread["id"] == thread_id:
-                return thread
-        raise RequestError(f"unknown thread {thread_id}")
-
-    def _anchor(self, body: dict) -> dict:
-        if body.get("document"):
-            return {"start": 0, "end": 0, "quote": [], "outdated": False}
-        try:
-            start, end = int(body["start"]), int(body["end"])
-        except (KeyError, TypeError, ValueError):
-            raise RequestError("anchor needs integer start and end source lines") from None
-        start, end = min(start, end), max(start, end)
-        units = [u for u in self.rendered.units if start <= u.line <= end]
-        if not units:
-            raise RequestError(f"no commentable content on lines {start}-{end}")
-        anchor = {"start": units[0].line, "end": units[-1].line, "quote": [u.text for u in units], "outdated": False}
-        element = body.get("element")
-        excerpt = body.get("excerpt")
-        if element:
-            if element not in units[0].labels:
-                raise RequestError(f"diagram element {element!r} not found on line {start}")
-            anchor["element"] = element
-        state = body.get("state")
-        if state is not None:
-            if units[0].kind != "widget" or not isinstance(state, dict) or len(json.dumps(state)) > MAX_STATE:
-                raise RequestError(f"state must be a widget's control values of at most {MAX_STATE} characters")
-            anchor["state"] = state
-        if excerpt:
-            if not isinstance(excerpt, str) or len(excerpt) > MAX_EXCERPT:
-                raise RequestError(f"excerpt must be a string of at most {MAX_EXCERPT} characters")
-            squash = lambda text: "".join(text.split())  # noqa: E731 - rendering may differ in whitespace only
-            if not squash(excerpt) or squash(excerpt) not in squash("".join(u.content for u in units)):
-                raise RequestError(f"excerpt not found on lines {anchor['start']}-{anchor['end']}")
-            anchor["excerpt"] = " ".join(excerpt.split())
-            col = body.get("col", 0)
-            anchor["col"] = col if isinstance(col, int) and col >= 0 else 0
-        return anchor
-
-    def _message(self, role: str, content: str, model: str | None = None) -> dict:
-        msg = {"id": uuid.uuid4().hex[:12], "role": role, "content": content, "at": now()}
-        if model:
-            msg["model"] = model
-        return msg
-
-    def post(self, body: dict, role: str, model: str | None = None) -> dict:
+    # -- annotations -------------------------------------------------------
+    def annotate(self, changes) -> dict:
+        """Store the page's changes, moving each anchor to where its text is now."""
+        if not isinstance(changes, list):
+            raise RequestError("changes must be a list")
+        entries = [_annotation(entry) for entry in changes]
         with self.cond:
             if self.closed:
                 raise RequestError("session is closed")
-            content = _text(body.get("content"), "content")
-            if body.get("thread"):
-                thread = self._thread(body["thread"])
-            else:
-                thread = {"id": uuid.uuid4().hex[:12], "anchor": self._anchor(body), "messages": []}
-                self.threads.append(thread)
-            message = self._message(role, content, model)
-            self._seen(model, "waiting")
-            thread["messages"].append(message)
+            stored = {a["id"]: a for a in self.annotations}
+            for entry in entries:
+                if entry["note"] is None:
+                    stored.pop(entry["id"], None)
+                else:
+                    entry["anchor"] = document.relocate(entry["anchor"], self.rendered.units)
+                    stored[entry["id"]] = entry
+            self.annotations = list(stored.values())
             self._save()
             self._bump()
-            return {"thread": thread["id"], "message": message["id"]}
-
-    def pending(self) -> list[dict]:
-        """Threads whose latest message is from the human, with the unanswered tail."""
-        result = []
-        for thread in self.threads:
-            tail = []
-            for message in reversed(thread["messages"]):
-                if message["role"] != "human":
-                    break
-                tail.insert(0, message)
-            if tail:
-                result.append({"thread": thread["id"], "anchor": thread["anchor"],
-                               "context": self.context(thread["anchor"]), "messages": tail})
-        return result
-
-    def context(self, anchor: dict) -> str:
-        if not anchor.get("start"):
-            return "(whole document)"
-        units = [u for u in self.rendered.units if anchor["start"] <= u.line <= anchor["end"]]
-        if anchor.get("outdated"):
-            text = "\n".join(anchor.get("quote", []))
-        else:
-            text = "\n".join(u.text for u in units)
-            text += "".join(f"\n(LaTeX source, line {u.line}: {u.tex})" for u in units if u.tex)
-        if anchor.get("element"):
-            text += f"\n(diagram element: {anchor['element']})"
-        if anchor.get("state"):
-            values = ", ".join(f"{k}={v if isinstance(v, str) else json.dumps(v)}" for k, v in anchor["state"].items())
-            text += f"\n(widget state when commented: {values})"
-        if anchor.get("excerpt"):
-            text += f"\n(selected text: \"{anchor['excerpt']}\")"
-        return text
-
-    # -- agent presence ----------------------------------------------------
-    def _seen(self, model: str | None, state: str) -> None:
-        if model:
-            self.last_agent = {"model": model, "state": state, "at": time.time()}
-            self.editor, self.claimed = author_id(model), self._digest()
-
-    def agent_status(self) -> dict:
-        active = set(self.waiters) | {value["model"] for value in self.listeners.values()
-                                     if value["expires"] > time.monotonic()}
-        if active and not self.closed:
-            return {"state": "waiting", "models": sorted(active)}
-        return {"state": "offline", "models": [self.last_agent["model"]] if self.last_agent else []}
-
-    def presence(self, body: dict) -> dict:
-        model = _text(body.get("model"), "model")
-        key = _text(body.get("request"), "request")
-        if not isinstance(body.get("active"), bool):
-            raise RequestError("presence needs an active boolean")
-        with self.cond:
-            before = self.agent_status()
-            if body["active"] and not self.closed:
-                self.on_listen()
-                self.listeners[key] = {"model": model, "expires": time.monotonic() + 3}
-                self._seen(model, "waiting")
-            else:
-                self.listeners.pop(key, None)
-            if before != self.agent_status():
-                self._bump()
-        return {"ok": True}
-
-    def wait(self, model: str, timeout: float, connected=lambda: True) -> dict:
-        self.on_listen()
-        deadline = time.monotonic() + max(1.0, min(float(timeout), WAIT_MAX))
-        with self.cond:
-            self.waiters[model] = self.waiters.get(model, 0) + 1
-            self._seen(model, "waiting")
-            self._bump()
-            try:
-                while True:
-                    if not connected():
-                        return {"status": "disconnected", "pending": []}
-                    if self.closed:
-                        return {"status": "closed", "pending": self.pending()}
-                    pending = self.pending()
-                    if pending:
-                        return {"status": "feedback", "pending": pending}
-                    remaining = deadline - time.monotonic()
-                    if remaining <= 0:
-                        return {"status": "timeout", "pending": []}
-                    self.cond.wait(min(remaining, 0.25))
-            finally:
-                self.waiters[model] -= 1
-                if not self.waiters[model]:
-                    del self.waiters[model]
-                self._bump()
+            return {"version": self.version, "annotations": self.annotations}
 
     def snapshot(self) -> dict:
         return {
             "version": self.version, "doc": str(self.doc), "title": self.rendered.title or self.doc.stem,
             "source": self.source, "authors": self.authors,
             "html": self.rendered.html, "units": [u.as_dict() for u in self.rendered.units],
-            "threads": [{**t, "messages": [{**m, "html": document.message_html(m["content"])} for m in t["messages"]]}
-                        for t in self.threads],
-            "agent": self.agent_status(), "closed": self.closed, "error": self.error,
+            "annotations": self.annotations, "closed": self.closed, "error": self.error,
         }
-
-    def read(self) -> dict:
-        with self.cond:
-            threads = [{**t, "context": self.context(t["anchor"])} for t in self.threads]
-            return {"doc": str(self.doc), "title": self.rendered.title, "closed": self.closed, "authors": self.authors,
-                    "error": self.error, "threads": threads, "pending": self.pending()}
 
     def state(self, since: int | None) -> dict:
         deadline = time.monotonic() + STATE_WAIT
@@ -358,7 +205,6 @@ class Session:
             self.closed = True
             self._save()
             self._bump()
-
 
 
 class Server(ThreadingHTTPServer):
@@ -425,15 +271,6 @@ class Handler(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError):
             pass
 
-    def _connected(self) -> bool:
-        ready, _, _ = select.select([self.connection], [], [], 0)
-        if not ready:
-            return True
-        try:
-            return bool(self.connection.recv(1, socket.MSG_PEEK))
-        except OSError:
-            return False
-
     def _json(self, code: int, payload: dict) -> None:
         self._send(code, json.dumps(payload).encode())
 
@@ -476,12 +313,6 @@ class Handler(BaseHTTPRequestHandler):
             elif route == "/api/state":
                 since = query.get("since", [None])[0]
                 self._json(200, session.state(int(since) if since not in (None, "") else None))
-            elif route == "/agent/read":
-                session.on_listen()
-                self._json(200, session.read())
-            elif route == "/agent/wait":
-                model = _text(query.get("model", [""])[0], "model")
-                self._json(200, session.wait(model, float(query.get("timeout", ["120"])[0]), self._connected))
             else:
                 self._json(404, {"error": "not found"})
         except (RequestError, ValueError) as exc:
@@ -494,15 +325,13 @@ class Handler(BaseHTTPRequestHandler):
         session = self.server.session
         try:
             body = self._body()
-            if route == "/api/comment":
-                self._json(200, session.post(body, "human"))
-            elif route == "/agent/post":
-                model = _text(body.get("model"), "model")
-                self._json(200, session.post(body, "agent", model))
+            if route == "/api/annotations":
+                self._json(200, session.annotate(body.get("changes")))
             elif route == "/agent/author":
-                self._json(200, session.claim(_text(body.get("model"), "model")))
-            elif route == "/agent/presence":
-                self._json(200, session.presence(body))
+                model = body.get("model")
+                if not isinstance(model, str) or not model.strip():
+                    raise RequestError("model must be a non-empty string")
+                self._json(200, session.claim(model))
             elif route in ("/api/close", "/agent/close"):
                 session.close()
                 self.server.shutdown_soon()

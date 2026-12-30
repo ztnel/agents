@@ -1,6 +1,6 @@
 """Shared review-feedback contract for skill-owned MCP servers.
 
-Each review skill (tuicr, presentation, ...) ships its own MCP server with one
+Each review skill ships its own MCP server with one
 frontend-specific ``connect_review`` tool and a :class:`Connector`. This module
 supplies everything else so every frontend behaves identically:
 

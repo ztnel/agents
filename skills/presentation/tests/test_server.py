@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-"""HTTP contract between the page, the server and waiting agents."""
+"""HTTP contract between the page and the server."""
 
 import json
 import socket
 import sys
 import tempfile
 import threading
-import time
 import unittest
 import urllib.error
 import urllib.request
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 import server  # noqa: E402
@@ -23,7 +23,7 @@ class ServerTest(unittest.TestCase):
         self.dir = Path(temp.name)
         self.doc = self.dir / "doc.md"
         self.doc.write_text("# T\n\nLine one.\nLine two.\n\n```svg\n<svg><g data-label=\"sw\"><text>Switch node</text></g></svg>\n```\n")
-        self.srv = server.serve(self.doc, self.dir / "threads.json", "tok")
+        self.srv = server.serve(self.doc, self.dir / "annotations.json", "tok")
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()
         self.addCleanup(self.srv.server_close)
         self.addCleanup(self.srv.shutdown)
@@ -37,19 +37,17 @@ class ServerTest(unittest.TestCase):
         with urllib.request.urlopen(request, timeout=10) as response:
             return json.loads(response.read())
 
-    def wait_async(self, timeout=10):
-        result = {}
-        thread = threading.Thread(target=lambda: result.update(
-            self.call(f"/agent/wait?model=m-1&timeout={timeout}")))
-        thread.start()
-        deadline = time.monotonic() + 5
-        while not self.srv.session.waiters and time.monotonic() < deadline:
-            time.sleep(0.02)
-        return thread, result
+    def annotate(self, **entry):
+        return self.call("/api/annotations", {"changes": [{"id": "a1", "note": "why?", **entry}]})
+
+    def refused(self, changes):
+        with self.assertRaises(urllib.error.HTTPError) as ctx:
+            self.call("/api/annotations", {"changes": changes})
+        self.assertEqual(ctx.exception.code, 400)
 
     def test_token_required(self):
         with self.assertRaises(urllib.error.HTTPError) as ctx:
-            self.call("/agent/read", token="wrong")
+            self.call("/api/state", token="wrong")
         self.assertEqual(ctx.exception.code, 403)
 
     def test_a_page_full_of_figures_can_connect_at_once(self):
@@ -65,45 +63,30 @@ class ServerTest(unittest.TestCase):
         self.addCleanup(busy.shutdown)
         self.assertTrue(all(client.recv(8) == b"HTTP/1.0" for client in clients))
 
-    def test_waiting_agent_is_shown_and_receives_comment_until_answered(self):
-        thread, result = self.wait_async()
-        self.assertEqual(self.call("/api/state")["agent"], {"state": "waiting", "models": ["m-1"]})
-        posted = self.call("/api/comment", {"start": 3, "end": 4, "content": "why?"})
-        thread.join(5)
-        self.assertEqual(result["status"], "feedback")
-        pending = result["pending"][0]
-        self.assertEqual(pending["context"], "Line one.\nLine two.")
-        self.assertEqual(self.call("/api/state")["agent"]["state"], "offline")
-        self.call("/agent/post", {"thread": posted["thread"], "model": "m-1", "content": "because"})
-        self.assertEqual(self.call("/api/state")["agent"]["state"], "offline")
-        self.assertEqual(self.call("/agent/read")["pending"], [])
-        self.assertEqual(self.call("/agent/wait?model=m-1&timeout=1")["status"], "timeout")
-        self.assertEqual(self.call("/api/state")["agent"]["state"], "offline")
+    def test_annotations_are_stored_edited_and_deleted(self):
+        anchor = {"start": 3, "end": 4, "quote": ["Line one.", "Line two."]}
+        first = self.annotate(anchor=anchor)["annotations"]
+        self.assertEqual([(a["id"], a["note"]) for a in first], [("a1", "why?")])
+        self.annotate(anchor=anchor, note="really why?")
+        reopened = server.Session(self.doc, self.dir / "annotations.json")
+        self.assertEqual([a["note"] for a in reopened.annotations], ["really why?"])
+        self.assertEqual(self.annotate(note=None)["annotations"], [])
+        self.assertEqual(self.annotate(note=None)["annotations"], [], "a repeated delete is harmless")
 
-    def test_disconnected_wait_does_not_leave_a_green_agent(self):
-        connection = socket.create_connection(("127.0.0.1", self.srv.server_port))
-        connection.sendall((f"GET /agent/wait?model=gone&timeout=300 HTTP/1.1\r\n"
-                            f"Host: 127.0.0.1:{self.srv.server_port}\r\nX-Token: tok\r\n\r\n").encode())
-        deadline = time.monotonic() + 3
-        while not self.srv.session.waiters and time.monotonic() < deadline:
-            time.sleep(0.01)
-        self.assertTrue(self.srv.session.waiters)
-        connection.close()
-        deadline = time.monotonic() + 3
-        while self.srv.session.waiters and time.monotonic() < deadline:
-            time.sleep(0.01)
-        self.assertEqual(self.call("/api/state")["agent"]["state"], "offline")
+    def test_annotation_follows_text_that_moved_while_the_page_was_offline(self):
+        self.edit("# T\n\nNew first line.\n\nLine one.\nLine two.\n")
+        stored = self.annotate(anchor={"start": 3, "end": 4, "quote": ["Line one.", "Line two."]})["annotations"][0]
+        self.assertEqual((stored["anchor"]["start"], stored["anchor"]["outdated"]), (5, False))
+        self.edit("# T\n\nRewritten.\n")
+        self.assertTrue(self.call("/api/state")["annotations"][0]["anchor"]["outdated"])
 
-    def test_presence_tracks_active_calls_and_expires_after_a_crash(self):
-        body = {"model": "listener", "request": "call-1"}
-        self.call("/agent/presence", {**body, "active": True})
-        self.assertEqual(self.call("/api/state")["agent"], {"state": "waiting", "models": ["listener"]})
-        self.call("/agent/presence", {**body, "active": False})
-        self.assertEqual(self.call("/api/state")["agent"]["state"], "offline")
-        self.call("/agent/presence", {**body, "active": True})
-        with self.srv.session.cond:
-            self.srv.session.listeners["call-1"]["expires"] = time.monotonic() - 1
-        self.assertEqual(self.call("/api/state")["agent"]["state"], "offline")
+    def test_malformed_changes_are_refused_whole(self):
+        good = {"id": "ok", "note": "x", "anchor": {"start": 0, "end": 0, "quote": []}}
+        for bad in ({"note": "x"}, {"id": "b", "note": " "}, {"id": "b", "note": "x"},
+                    {"id": "b", "note": "x", "anchor": {"start": "3", "end": 3, "quote": []}},
+                    {"id": "b", "note": "x", "anchor": {"start": 3, "end": 3}}):
+            self.refused([good, bad])
+        self.assertEqual(self.call("/api/state")["annotations"], [])
 
     def edit(self, text):
         self.doc.write_text(text)
@@ -117,32 +100,17 @@ class ServerTest(unittest.TestCase):
         self.call("/agent/author", {"model": "weak-1"})
         self.edit("# T\n\nRevised by the opener.\n")
         self.assertEqual(self.authors(), ["weak-1"])
-        thread = self.call("/api/comment", {"document": True, "content": "Why?"})["thread"]
-        self.call("/agent/post", {"model": "strong-1", "thread": thread, "content": "Because."})
-        self.assertEqual(self.authors(), ["weak-1"], "answering is not authorship")
         self.call("/agent/author", {"model": "reader-1"})
         self.assertEqual(self.authors(), ["weak-1"], "opening an unchanged document is not authorship")
-        self.call("/agent/post", {"model": "strong-1", "thread": thread, "content": "Fixing it."})
-        self.edit("# T\n\nRevised after answering.\n")
-        self.assertEqual(self.authors(), ["weak-1", "strong-1"])
-        self.assertEqual(server.Session(self.doc, self.dir / "threads.json").authors, ["weak-1", "strong-1"])
+        self.assertEqual(server.Session(self.doc, self.dir / "annotations.json").authors, ["weak-1"])
 
     def test_edits_made_while_no_server_ran_belong_to_the_next_opener(self):
         self.call("/agent/author", {"model": "first"})
         self.doc.write_text("# T\n\nOffline edit.\n")
         store = self.dir / "copy.json"
-        store.write_text((self.dir / "threads.json").read_text())
+        store.write_text((self.dir / "annotations.json").read_text())
         session = server.Session(self.doc, store)
         self.assertEqual(session.claim("second")["authors"], ["first", "second"])
-
-    def test_documents_from_before_authorship_stay_unattributed_until_edited(self):
-        store = self.dir / "legacy.json"
-        store.write_text(json.dumps({"threads": [], "closed": False}))
-        server.Session(self.doc, store)
-        session = server.Session(self.doc, store)
-        self.assertEqual(session.claim("reopener")["authors"], [])
-        self.doc.write_text("# T\n\nNow edited.\n")
-        self.assertEqual(session.claim("reopener")["authors"], ["reopener"])
 
     def test_existing_authorship_comment_is_retained_when_opening_a_document(self):
         self.doc.write_text("# T\n\nText.\n\n[//]: # (authors: earlier-model)\n")
@@ -156,26 +124,18 @@ class ServerTest(unittest.TestCase):
         thread.start()
         self.addCleanup(srv.server_close)
         self.addCleanup(srv.stop.set)
-        request = urllib.request.Request(
-            f"{srv.origin}/agent/wait?model=m-1&timeout=1", headers={"X-Token": "tok"})
-        with urllib.request.urlopen(request, timeout=10) as response:
-            self.assertEqual(json.loads(response.read())["status"], "timeout")
-        self.assertTrue(thread.is_alive(), "a request in flight keeps the server up")
+        request = urllib.request.Request(f"{srv.origin}/api/state?since={srv.session.version}", headers={"X-Token": "tok"})
+        with patch.object(server, "STATE_WAIT", 1), urllib.request.urlopen(request, timeout=10) as response:
+            self.assertTrue(json.loads(response.read())["unchanged"])
+        self.assertTrue(thread.is_alive(), "an attached tab keeps the server up")
         thread.join(5)
         self.assertFalse(thread.is_alive())
         self.assertFalse(srv.session.closed)
 
-    def test_close_ends_waits_and_persists(self):
-        thread, result = self.wait_async()
+    def test_close_persists_and_refuses_further_changes(self):
         self.call("/api/close", {})
-        thread.join(5)
-        self.assertEqual(result["status"], "closed")
-        self.assertTrue(json.loads((self.dir / "threads.json").read_text())["closed"])
-
-    def test_agent_reply_requires_model(self):
-        with self.assertRaises(urllib.error.HTTPError) as ctx:
-            self.call("/agent/post", {"document": True, "content": "hi"})
-        self.assertEqual(ctx.exception.code, 400)
+        self.assertTrue(json.loads((self.dir / "annotations.json").read_text())["closed"])
+        self.refused([{"id": "a", "note": None}])
 
     def test_bad_source_revision_keeps_last_page_and_recovers(self):
         before = self.call("/api/state")["html"]
@@ -192,31 +152,7 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(state["error"], "")
         self.assertIn('id="source-1"', state["html"])
 
-    def test_excerpt_anchor_must_match_selected_lines(self):
-        self.call("/api/comment", {"start": 3, "end": 4, "excerpt": "one.  Line", "col": 5, "content": "?"})
-        pending = self.call("/agent/read")["pending"][0]
-        self.assertIn('(selected text: "one. Line")', pending["context"])
-        for bad in ({"excerpt": "Line three"}, {"excerpt": "one", "element": "x"}):
-            with self.assertRaises(urllib.error.HTTPError) as ctx:
-                self.call("/api/comment", {"start": 3, "end": 4, "content": "?", **bad})
-            self.assertEqual(ctx.exception.code, 400)
-
-    def test_excerpt_can_select_diagram_text_within_its_element(self):
-        self.call("/api/comment", {"start": 6, "end": 6, "excerpt": "node", "element": "sw", "content": "?"})
-        context = self.call("/agent/read")["pending"][0]["context"]
-        self.assertIn("(diagram element: sw)", context)
-        self.assertIn('(selected text: "node")', context)
-
-
-    def test_math_comment_context_includes_latex_source(self):
-        self.doc.write_text("# T\n\n$$\n\\frac{a}{b}\n$$\n")
-        self.srv.session.mtime = None
-        self.srv.session.reload()
-        self.call("/api/comment", {"start": 3, "end": 3, "content": "?"})
-        context = self.call("/agent/read")["pending"][0]["context"]
-        self.assertIn("(LaTeX source, line 3: \\frac{a}{b})", context)
-
-    def test_widget_is_served_sandboxed_and_reports_state(self):
+    def test_widget_is_served_sandboxed(self):
         self.doc.write_text("# T\n\n```widget Duty\n<input id=\"D\"><script>go()</script>\n```\n")
         self.srv.session.mtime = None
         self.srv.session.reload()
@@ -228,10 +164,6 @@ class ServerTest(unittest.TestCase):
         self.assertNotIn("connect-src", csp)  # default-src 'none': no network from widget code
         with self.assertRaises(urllib.error.HTTPError):
             urllib.request.urlopen(f"{self.srv.origin}/widget/0000", timeout=10)
-        self.call("/api/comment", {"start": 3, "end": 3, "state": {"D": "0.4", "on": True}, "content": "?"})
-        self.assertIn("(widget state when commented: D=0.4, on=true)", self.call("/agent/read")["pending"][0]["context"])
-        with self.assertRaises(urllib.error.HTTPError):
-            self.call("/api/comment", {"start": 1, "end": 1, "state": {"D": 1}, "content": "?"})
 
 
 if __name__ == "__main__":

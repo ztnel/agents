@@ -1,7 +1,6 @@
-"""Scripted human for e2e runs: plays the reviewer on the presentation page and in tuicr.
+"""Scripted human for e2e runs: plays the reviewer in tuicr.
 
-Presentation: posts over the server's token API, and only while an agent waits.
-tuicr: comments via ``tuicr review add``; marks and quit via keys in the tuicr pane.
+Comments via ``tuicr review add``; marks and quit via keys in the tuicr pane.
 Behaviour comes from the scenario file, never from the agent under test.
 """
 
@@ -10,7 +9,6 @@ from __future__ import annotations
 import json
 import subprocess
 import time
-import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
@@ -42,68 +40,12 @@ class Tmux:
 class Human:
     scenario: dict
     repo: Path
-    state: Path
     tmux: Tmux
     agent_window: str
     log: Callable[[str], None]
-    pres: dict = field(default_factory=dict)
     round: int = 0
     in_round: bool = False
-    report: dict = field(default_factory=lambda: {"presentation_posts": 0, "presentation_closed": 0,
-                                                  "tuicr_rounds": [], "unanswered": []})
-
-    # ---------- presentation ----------
-
-    def _api(self, meta: dict, route: str, body: dict | None = None) -> dict:
-        request = urllib.request.Request(
-            f"http://127.0.0.1:{meta['port']}{route}",
-            data=json.dumps(body).encode() if body is not None else None,
-            headers={"X-Token": meta["token"], "Content-Type": "application/json"},
-            method="POST" if body is not None else "GET")
-        with urllib.request.urlopen(request, timeout=5) as response:  # noqa: S310 - loopback only
-            return json.loads(response.read())
-
-    def presentation(self) -> None:
-        script = self.scenario["presentation"]
-        for path in (self.state / "demystify").glob("*/session.json"):
-            try:
-                meta = json.loads(path.read_text())
-                state = self._api(meta, "/api/state")
-            except (OSError, ValueError):
-                continue
-            rec = self.pres.setdefault(meta["pid"], {"posts": 0, "closed": False, "ready": None})
-            if rec["closed"] or state["closed"]:
-                rec["closed"] = True
-                continue
-            if state["agent"]["state"] != "waiting":
-                rec["ready"] = None
-                continue
-            rec["ready"] = rec["ready"] or time.monotonic()
-            if time.monotonic() - rec["ready"] < SETTLE:
-                continue
-            threads = state["threads"]
-            if any(t["messages"] and t["messages"][-1]["role"] == "human" for t in threads):
-                continue  # the agent still owes a reply
-            asks = [t for t in threads if t["messages"] and t["messages"][-1]["role"] == "agent"
-                    and (t["messages"][0]["role"] == "agent" or "?" in t["messages"][-1]["content"]
-                         or "confirm" in t["messages"][-1]["content"].lower())
-                    and sum(m["role"] == "human" for m in t["messages"]) < 2]
-            if asks and rec["posts"] < 5:
-                thread = asks[0]
-                self.log(f"PRES answer: agent asked {thread['messages'][-1]['content'][:160]!r}")
-                self._api(meta, "/api/comment", {"thread": thread["id"], "content": script["answer"]})
-            elif rec["posts"] == 0:
-                self.log(f"PRES comment on {Path(meta['doc']).name}")
-                self._api(meta, "/api/comment", {"document": True, "content": script["comment"]})
-            else:
-                self.log(f"PRES close {Path(meta['doc']).name} after {rec['posts']} posts")
-                self._api(meta, "/api/close", {})
-                rec["closed"] = True
-                self.report["presentation_closed"] += 1
-                continue
-            rec["posts"] += 1
-            self.report["presentation_posts"] += 1
-            rec["ready"] = None
+    report: dict = field(default_factory=lambda: {"tuicr_rounds": [], "unanswered": []})
 
     # ---------- tuicr ----------
 
@@ -192,5 +134,4 @@ class Human:
         self.in_round = not record["quit"]
 
     def step(self) -> None:
-        self.presentation()
         self.tuicr()

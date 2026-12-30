@@ -12,7 +12,6 @@
 <body>
   <header>
     <div id="heading"><h1 id="title">presentation</h1><span id="authors" hidden></span></div>
-    <span id="agent"><span id="agent-text">no agent connected</span><span id="agent-dot" class="dot offline" role="img" aria-label="Agent status"></span></span>
   </header>
   <div id="error" role="alert" hidden></div>
   <main>
@@ -21,16 +20,16 @@
       <ol id="toc-list"></ol>
     </nav>
     <article id="doc" tabindex="-1" aria-label="Document (read-only)"></article>
-    <aside id="panel" aria-label="Conversations" hidden>
-      <div class="panel-heading"><h2>Conversations</h2><span id="pending-count"></span><button id="panel-close" type="button" aria-label="Close conversations">×</button></div>
-      <div id="threads"></div>
-      <p id="empty" class="hint">No comments yet.</p>
+    <aside id="panel" aria-label="Annotations" hidden>
+      <div class="panel-heading"><h2>Annotations</h2><button id="panel-close" type="button" aria-label="Close annotations">×</button></div>
+      <div id="annotations"></div>
+      <p id="empty" class="hint">No annotations yet.</p>
     </aside>
   </main>
   <div id="print-authors" class="authored" hidden></div>
   <form id="composer" hidden>
-    <div id="composer-target" class="byline"></div>
-    <textarea id="composer-input" maxlength="8000" placeholder="Ask, challenge or clarify…" aria-label="Comment"></textarea>
+    <div id="composer-target" class="where"></div>
+    <textarea id="composer-input" maxlength="8000" placeholder="Ask, challenge or clarify…" aria-label="Annotation"></textarea>
   </form>
   <footer id="statusline">
     <span id="mode">NORMAL</span>
@@ -39,7 +38,7 @@
     <span id="message" role="status"></span>
     <span class="spacer"></span>
     <span id="keys"></span>
-    <button id="threads-button" type="button" title="Conversations (Tab)">0 threads</button>
+    <button id="annotations-button" type="button" title="Annotations (Tab)">0 annotations</button>
     <span id="position"></span>
     <button id="help-button" type="button">? help</button>
   </footer>
@@ -61,18 +60,19 @@
       <dt>v · V · o</dt><dd>Enter VISUAL (characters) or VISUAL LINE (whole screen rows; diagrams, display math and widgets whole) and extend with motions; <kbd>o</kbd> swaps the selection end.</dd>
       <dt>viw · vip</dt><dd>Select the inner word without adjacent spaces · select the whole paragraph.</dd>
       <dt>yy · yap · yiw · y</dt><dd>Copy the current sentence (not source line), paragraph, inner word or VISUAL selection to the clipboard.</dd>
-      <dt>c · C</dt><dd>Comment on the cursor line, selection or diagram element · on the whole document.</dd>
-      <dt>r · Enter</dt><dd>Reply to the conversation on the cursor line · show it in the panel.</dd>
-      <dt>m M</dt><dd>Next / previous conversation.</dd>
-      <dt>Tab</dt><dd>Open the floating conversation panel, then switch focus between it and the document; <kbd>Esc</kbd> closes the panel and returns to the document. In the panel: <kbd>j</kbd>/<kbd>k</kbd> move, <kbd>r</kbd> reply, <kbd>Enter</kbd> jump to its text. (<kbd>Ctrl-w</kbd> is not bound: browsers close the tab.)</dd>
+      <dt>c · C</dt><dd>Annotate the cursor line, selection or diagram element · the whole document.</dd>
+      <dt>i · dd · Enter</dt><dd>Edit, delete or show the annotation on the cursor line.</dd>
+      <dt>m M</dt><dd>Next / previous annotation.</dd>
+      <dt>:clip · :clear</dt><dd>Copy every annotation to the clipboard, ready to paste to the agent · delete them all to start the next round. Both work without the server.</dd>
+      <dt>Tab</dt><dd>Open the floating annotation panel, then switch focus between it and the document; <kbd>Esc</kbd> closes the panel and returns to the document. In the panel: <kbd>j</kbd>/<kbd>k</kbd> move, <kbd>i</kbd> edit, <kbd>dd</kbd> delete, <kbd>Enter</kbd> jump to its text. (<kbd>Ctrl-w</kbd> is not bound: browsers close the tab.)</dd>
       <dt>/ · n N · :noh</dt><dd>Search (smartcase) any text, diagram labels and inline math included, landing on the exact character; next/previous match; clear highlights.</dd>
-      <dt>Enter · Shift+Enter · Esc</dt><dd>Comment INSERT: send; newline; enter Normal mode in the text box.</dd>
-      <dt>i a A · x · p · u</dt><dd>Comment NORMAL: insert before cursor, after cursor, at line end · delete character or selection · paste clipboard once after cursor (replacing a selection) · undo. Each Insert-mode session is one undo step.</dd>
-      <dt>h j k l · w b e · 0 ^ $ · gg G</dt><dd>Comment NORMAL: navigate characters and logical lines · words · line edges · top/bottom. Counts repeat motions.</dd>
-      <dt>v V · viw vip · y · yy · yiw yip</dt><dd>Comment NORMAL: select characters/lines · word/paragraph · yank selection · yank line · yank word/paragraph to the clipboard. Esc clears a selection or closes the conversation, keeping the draft; Tab returns to the page.</dd>
+      <dt>Enter · Shift+Enter · Esc</dt><dd>Annotation INSERT: save; newline; enter Normal mode in the text box.</dd>
+      <dt>i a A · x · p · u</dt><dd>Annotation NORMAL: insert before cursor, after cursor, at line end · delete character or selection · paste clipboard once after cursor (replacing a selection) · undo. Each Insert-mode session is one undo step.</dd>
+      <dt>h j k l · w b e · 0 ^ $ · gg G</dt><dd>Annotation NORMAL: navigate characters and logical lines · words · line edges · top/bottom. Counts repeat motions.</dd>
+      <dt>v V · viw vip · y · yy · yiw yip</dt><dd>Annotation NORMAL: select characters/lines · word/paragraph · yank selection · yank line · yank word/paragraph to the clipboard. Esc clears a selection or closes the annotation, keeping the draft; Tab returns to the page.</dd>
       <dt>:w · :q · :wq · :e · :N</dt><dd>Open the print dialog; choose Save as PDF and enable background graphics · end the session · print, then use :q to close · reload · go to source line N.</dd>
-      <dt>Click · Shift+click</dt><dd>Move the cursor and open the conversation on highlighted text · extend a character selection.</dd>
-      <dt>Enter · Esc</dt><dd>On an interactive widget: use its controls; return to the document. Comments include the widget's current values.</dd>
+      <dt>Click · Shift+click</dt><dd>Move the cursor and open the annotation on highlighted text · extend a character selection.</dd>
+      <dt>Enter · Esc</dt><dd>On an interactive widget: use its controls; return to the document. Annotations include the widget's current values.</dd>
       <dt>:split · :inline</dt><dd>Experimental: put text and figures side by side, with the figure pinned while you read · return to one column.</dd>
       <dt>o · Fullscreen</dt><dd>Expand the selected diagram or widget without resetting it. Esc closes; Tab cycles its controls. In VISUAL mode on text, <kbd>o</kbd> still swaps the selection end.</dd>
       <dt>Esc · ?</dt><dd>Clear count, selection or element · this help.</dd>

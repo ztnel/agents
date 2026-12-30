@@ -1,4 +1,4 @@
-// Presentation client: read-only document with vim-style navigation and comments.
+// Presentation client: read-only document with vim-style navigation and annotations.
 // Mode, pane and visual kind are explicit state, never inferred from focus or selection.
 
 const $ = (id) => document.getElementById(id);
@@ -27,13 +27,13 @@ let frozenRows = null;      // a row selection being commented: fixed while the 
 let vstart = null;          // {i, col} where the visual selection began
 let element = -1;
 let mode = "NORMAL";        // NORMAL | VISUAL | INSERT | COMMAND | SEARCH
-let pane = "doc";           // doc | threads
-let panelOpen = false;      // floating conversation panel
+let pane = "doc";           // doc | notes
+let panelOpen = false;      // floating annotation panel
 let tocOpen = localStorage.getItem("demystify-toc") === "1"; // contents sidebar
 let count = "";
 let prefix = "";
-let activeThread = null;
-let compose = null;         // {key, label, body}
+let active = null;
+let compose = null;         // {key, label, id, anchor, note}
 let editor = { head: 0, anchor: null, line: false, count: "", prefix: "", column: null };
 let pastePending = false;
 let commentUndo = [];
@@ -43,8 +43,10 @@ const jumpForward = [];
 let searchTerm = "";
 let matches = [];
 let reachable = true;
+const outbox = new Map();   // id -> annotation the server has not stored yet; note null deletes
+let syncing = false;
 const drafts = new Map();
-let excerptHits = [];       // [{id, range}] for excerpt threads painted by decorate()
+let excerptHits = [];       // [{id, range}] for excerpt annotations painted by decorate()
 // CSS Custom Highlight API: paints character ranges without touching the DOM.
 
 // -- server ---------------------------------------------------------------
@@ -66,12 +68,12 @@ async function poll() {
       reachable = true;
       version = next.version;
       if (!next.unchanged) apply(next);
-      else { showError(state?.error || ""); renderAgent(); }
+      else showError(state?.error || "");
+      sync();
     } catch (exc) {
       reachable = false;
-      showError(token ? "Server offline · the page remains readable and can be printed."
+      showError(token ? "Server offline · annotate, :clip and :w still work; keep this tab open."
         : "Missing session token: open the URL printed by presentation.py open.");
-      renderAgent();
       renderStatus();
       await new Promise((resolve) => setTimeout(resolve, 3000));
     }
@@ -121,7 +123,6 @@ function highlightCode(root) {
 
 // -- text model -------------------------------------------------------------
 const lineOf = (i) => Number(units[i]?.dataset.line || 0);
-const closed = () => state?.closed || !reachable;
 const isDiagram = (i) => units[i]?.classList.contains("u-diagram");
 const isWidget = (i) => units[i]?.classList.contains("u-widget");
 // Display math and widgets are single stops, like an image: no characters.
@@ -225,7 +226,7 @@ function partAt(i, c) {
   return rec?.node.parentElement.closest("[data-label]") || null;
 }
 
-// Where a thread's excerpt sits now: the whitespace-insensitive match nearest its column hint.
+// Where an annotation's excerpt sits now: the whitespace-insensitive match nearest its column hint.
 function findExcerpt(anchor) {
   const i0 = indexForLine(anchor.start);
   const i1 = indexForLine(anchor.end);
@@ -242,7 +243,7 @@ function findExcerpt(anchor) {
 
 // Character marks are boxes drawn over the text from its layout rects. The CSS Custom
 // Highlight API would be lighter, but Safari does not reliably paint it.
-const LAYERS = ["dm-thread", "dm-thread-pending", "dm-thread-focus", "dm-match", "dm-visual", "dm-cursor"];
+const LAYERS = ["dm-note", "dm-note-focus", "dm-match", "dm-visual", "dm-cursor"];
 const painted = new Map();
 let marks = null;
 
@@ -302,6 +303,7 @@ doc.addEventListener("transitionend", redrawMarks);
 // -- state ----------------------------------------------------------------
 // :e reloads the page (fresh assets and document) and lands back on the same spot.
 function reloadPage() {
+  if (!reachable) { say("server offline: reloading would lose the page", true); return; }
   sessionStorage.setItem("demystify-view", JSON.stringify({ line: lineOf(cursor), col, top: doc.scrollTop }));
   location.reload();
 }
@@ -341,9 +343,8 @@ function apply(next) {
   $("print-authors").hidden = !next.authors?.length;
   $("print-authors").textContent = $("authors").textContent;
   showError(next.error);
-  renderAgent();
   decorate();
-  renderThreads();
+  renderAnnotations();
   renderCursor(false);
   if (restore) doc.scrollTop = restore.top;
 }
@@ -469,54 +470,67 @@ function mountDiagramControls() {
   }
 }
 
-function renderAgent() {
-  const agent = reachable && !state?.closed ? state?.agent : null;
-  const connected = agent?.state === "waiting";
-  const models = agent?.models?.join(", ") || "";
-  $("agent-dot").className = `dot ${connected ? "waiting" : "offline"}`;
-  $("agent-dot").setAttribute("aria-label", connected ? "Active agent request" : "No agent connection");
-  $("agent-text").textContent = connected ? `${models} · connected` : "no agent connection";
-  $("agent").title = connected ? `${models}: presentation tool call active` : "No active presentation tool call";
+// -- annotations ------------------------------------------------------------
+// The page owns annotations so they work without the server, which only stores
+// them across reloads and moves them when the document changes.
+function annotations() {
+  const rank = (a) => (a.anchor.start === 0 ? -1 : a.anchor.outdated ? 1e9 : a.anchor.start);
+  return [...(state?.annotations || []).filter((a) => !outbox.has(a.id)), ...outbox.values()]
+    .filter((a) => a.note).sort((a, b) => rank(a) - rank(b));
 }
 
-const isPending = (thread) => thread.messages.at(-1)?.role === "human";
-const placed = (thread) => thread.anchor.start > 0 && !thread.anchor.outdated;
+const placed = (annotation) => annotation.anchor.start > 0 && !annotation.anchor.outdated;
 
-function sortedThreads() {
-  const rank = (t) => (t.anchor.start === 0 ? -1 : t.anchor.outdated ? 1e9 : t.anchor.start);
-  return [...(state?.threads || [])].sort((a, b) => rank(a) - rank(b));
+function annotationsAt(line) {
+  return annotations().filter((a) => placed(a) && a.anchor.start <= line && line <= a.anchor.end);
 }
 
-function threadsAt(line) {
-  return sortedThreads().filter((t) => placed(t) && t.anchor.start <= line && line <= t.anchor.end);
+function change(entries) {
+  for (const entry of entries) outbox.set(entry.id, entry);
+  decorate();
+  renderAnnotations();
+  return sync();
+}
+
+async function sync() {
+  if (syncing || !outbox.size || state?.closed) return;
+  syncing = true;
+  const batch = [...outbox.values()];
+  let stored = false;
+  try {
+    const result = await api("/api/annotations", { changes: batch });
+    for (const entry of batch) if (outbox.get(entry.id) === entry) outbox.delete(entry.id);
+    if (result.version >= version) state.annotations = result.annotations;
+    stored = true;
+  } catch (exc) {
+    if (reachable) say(`not stored, kept in this tab: ${exc.message}`, true);
+  }
+  syncing = false;
+  if (stored && outbox.size) await sync();
 }
 
 function decorate() {
-  for (const unit of units) {
-    unit.classList.remove("has-thread", "pending", "focus-thread");
-  }
-  const hits = { answered: [], pending: [], focus: [] };
+  for (const unit of units) unit.classList.remove("has-note", "focus-note");
+  const hits = { all: [], focus: [] };
   excerptHits = [];
-  for (const thread of (state?.threads || []).filter(placed)) {
-    const range = units.filter((u) => thread.anchor.start <= +u.dataset.line && +u.dataset.line <= thread.anchor.end);
-    const found = thread.anchor.excerpt ? findExcerpt(thread.anchor) : null;
+  for (const { id, anchor } of annotations().filter(placed)) {
+    const found = anchor.excerpt ? findExcerpt(anchor) : null;
     if (found) {
-      excerptHits.push({ id: thread.id, range: found.range });
-      hits[isPending(thread) ? "pending" : "answered"].push(found.range);
-      if (thread.id === activeThread) hits.focus.push(found.range);
+      excerptHits.push({ id, range: found.range });
+      hits.all.push(found.range);
+      if (id === active) hits.focus.push(found.range);
+      continue;
     }
-    for (const unit of range) {
-      if (!found) unit.classList.add("has-thread");
-      if (isPending(thread)) unit.classList.add("pending");
-      if (!found && thread.id === activeThread) unit.classList.add("focus-thread");
+    for (const unit of units.filter((u) => anchor.start <= +u.dataset.line && +u.dataset.line <= anchor.end)) {
+      unit.classList.add("has-note");
+      if (id === active) unit.classList.add("focus-note");
     }
   }
-  paint("dm-thread", hits.answered);
-  paint("dm-thread-pending", hits.pending);
-  paint("dm-thread-focus", hits.focus);
+  paint("dm-note", hits.all);
+  paint("dm-note-focus", hits.focus);
 }
 
-// -- conversation panel ---------------------------------------------------
+// -- annotation panel -----------------------------------------------------
 function el(tag, cls, text) {
   const node = document.createElement(tag);
   if (cls) node.className = cls;
@@ -524,7 +538,7 @@ function el(tag, cls, text) {
   return node;
 }
 
-function clip(text, max = 40) {
+function shorten(text, max = 40) {
   return text.length > max ? `${text.slice(0, max - 1)}…` : text;
 }
 
@@ -533,58 +547,43 @@ function where(anchor) {
   const lines = anchor.start === anchor.end ? `L${anchor.start}` : `L${anchor.start}–${anchor.end}`;
   return (anchor.outdated ? `outdated · was ${lines}` : lines)
     + (anchor.element ? ` · ${anchor.element}` : "")
-    + (anchor.excerpt ? ` · “${clip(anchor.excerpt)}”` : "")
-    + (anchor.state ? ` · ${clip(Object.entries(anchor.state).map(([k, v]) => `${k}=${v}`).join(", "))}` : "");
+    + (anchor.excerpt ? ` · “${shorten(anchor.excerpt)}”` : "")
+    + (anchor.state ? ` · ${shorten(Object.entries(anchor.state).map(([k, v]) => `${k}=${v}`).join(", "))}` : "");
 }
 
-function renderThreads() {
+function renderAnnotations() {
   const composer = $("composer");
   const input = $("composer-input");
   const focused = document.activeElement === input;
   const caret = [input.selectionStart, input.selectionEnd];
-  const list = $("threads");
-  // Keep the composer connected while its containing thread/list is rebuilt.
+  const list = $("annotations");
+  // Keep the composer connected while its containing card/list is rebuilt.
   if (list.contains(composer)) document.body.append(composer);
   list.replaceChildren();
-  const threads = sortedThreads();
-  for (const thread of threads) {
-    const card = el("section", `thread ${isPending(thread) ? "pending" : "answered"}`);
-    card.dataset.thread = thread.id;
-    if (thread.anchor.outdated) card.classList.add("outdated");
-    if (thread.id === activeThread) card.classList.add("active");
-    const head = el("div", "where", where({ ...thread.anchor, excerpt: undefined }));
-    if (isPending(thread)) head.append(el("span", "badge", "awaiting agent"));
-    card.append(head);
-    const quoted = thread.anchor.excerpt || thread.anchor.quote?.join("\n");
-    if (quoted) card.append(el("div", thread.anchor.excerpt ? "quote excerpt" : "quote", quoted));
-    for (const message of thread.messages) {
-      const node = el("div", `msg ${message.role}`);
-      const when = new Date(message.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-      node.append(el("span", "byline", `${message.role === "agent" ? message.model : "you"} · ${when}`));
-      const body = el("div", "msg-body");
-      body.innerHTML = message.html ?? ""; // rendered and escaped by the server
-      if (!message.html) body.textContent = message.content;
-      node.append(body);
-      card.append(node);
-    }
+  const all = annotations();
+  for (const annotation of all) {
+    const { id, anchor, note } = annotation;
+    const card = el("section", "annotation");
+    card.dataset.annotation = id;
+    if (anchor.outdated) card.classList.add("outdated");
+    if (id === active) card.classList.add("active");
+    card.append(el("div", "where", where({ ...anchor, excerpt: undefined })));
+    const quoted = anchor.excerpt || anchor.quote?.join("\n");
+    if (quoted) card.append(el("div", anchor.excerpt ? "quote excerpt" : "quote", quoted));
+    if (compose?.id !== id) card.append(el("div", "note", note));
     card.onclick = (event) => {
       if (event.target.closest("#composer")) return;
-      activate(thread.id);
-      jumpToThread(thread);
+      activate(id);
+      jumpToAnnotation(annotation);
     };
     list.append(card);
   }
-  highlightCode(list);
-  $("empty").hidden = threads.length > 0 || !!compose;
-  const pending = threads.filter(isPending).length;
-  $("pending-count").textContent = pending ? `${pending} awaiting agent` : "";
-  const button = $("threads-button");
-  button.textContent = `${threads.length} thread${threads.length === 1 ? "" : "s"}${pending ? ` · ${pending} awaiting` : ""}`;
-  button.classList.toggle("pending", pending > 0);
+  $("empty").hidden = all.length > 0 || !!compose;
+  $("annotations-button").textContent = `${all.length} annotation${all.length === 1 ? "" : "s"}`;
   composer.hidden = !compose;
   if (compose) {
     $("composer-target").textContent = compose.label;
-    const host = compose.body.thread ? list.querySelector(`[data-thread="${compose.body.thread}"]`) : null;
+    const host = list.querySelector(`[data-annotation="${compose.id}"]`);
     if (host) host.append(composer); else list.prepend(composer);
     if (focused) { input.focus({ preventScroll: true }); input.setSelectionRange(...caret); }
   } else {
@@ -636,21 +635,22 @@ function setPanel(open) {
 }
 
 function activate(id, scroll = true) {
-  activeThread = id;
+  active = id;
   if (id && !panelOpen) setPanel(true);
   decorate();
-  for (const card of document.querySelectorAll(".thread")) {
-    card.classList.toggle("active", card.dataset.thread === id);
-    if (scroll && card.dataset.thread === id) card.scrollIntoView({ block: "nearest" });
+  for (const card of document.querySelectorAll(".annotation")) {
+    card.classList.toggle("active", card.dataset.annotation === id);
+    if (scroll && card.dataset.annotation === id) card.scrollIntoView({ block: "nearest" });
   }
 }
 
-function jumpToThread(thread) {
-  if (!placed(thread)) return;
+function jumpToAnnotation(annotation) {
+  const { anchor } = annotation;
+  if (!placed(annotation)) return;
   endVisual();
-  const found = thread.anchor.excerpt ? findExcerpt(thread.anchor) : null;
+  const found = anchor.excerpt ? findExcerpt(anchor) : null;
   if (found) moveTo(found.start.unit, found.start.col, true, true);
-  else setCursor(indexForLine(thread.anchor.start));
+  else setCursor(indexForLine(anchor.start));
 }
 
 // -- cursor ---------------------------------------------------------------
@@ -658,7 +658,7 @@ function labelled(i = cursor) {
   return isDiagram(i) ? [...units[i].querySelectorAll("[data-label]")] : [];
 }
 
-// A diagram is one stop with its parts cycled by h/l; only search and thread
+// A diagram is one stop with its parts cycled by h/l; only search and annotation
 // jumps (chars) land on a character inside its text.
 function setCursor(i, scroll = true, chars = false) {
   if (!units.length) return;
@@ -741,13 +741,13 @@ function renderCursor(scroll = true) {
 
 function renderStatus() {
   const editing = compose && document.activeElement === $("composer-input");
-  const shown = closed() && mode === "NORMAL" ? "CLOSED"
+  const shown = state?.closed && mode === "NORMAL" ? "CLOSED"
     : editing && editor.anchor !== null ? (editor.line ? "VISUAL LINE" : "VISUAL")
     : mode === "VISUAL" ? (visual === "line" ? "VISUAL LINE" : "VISUAL") : mode;
   $("mode").textContent = shown;
   $("mode").className = { VISUAL: "visual", "VISUAL LINE": "visual", INSERT: "insert", COMMAND: "command", SEARCH: "command", CLOSED: "closed" }[shown] || "";
-  $("pane").textContent = editing ? "COMMENT" : pane === "doc" ? "DOC" : "THREADS";
-  document.body.classList.toggle("pane-threads", pane === "threads");
+  $("pane").textContent = editing ? "NOTE" : pane === "doc" ? "DOC" : "NOTES";
+  document.body.classList.toggle("pane-notes", pane === "notes");
   $("keys").textContent = editing ? editor.count + editor.prefix : count + prefix;
   const label = labelled()[element]?.dataset.label;
   $("position").textContent = units.length
@@ -910,40 +910,58 @@ function lineEdge(kind) {
 }
 
 // -- comments ---------------------------------------------------------------
-function startComment(whole = false) {
-  if (closed()) { say("session closed: comments are disabled", true); return; }
-  if (whole) {
-    compose = { key: "doc", label: "New comment · whole document", body: { document: true } };
-  } else {
+const newId = () => [...crypto.getRandomValues(new Uint8Array(6))].map((b) => b.toString(16).padStart(2, "0")).join("");
+
+function startAnnotation(whole = false) {
+  let anchor = { start: 0, end: 0, quote: [] };
+  if (!whole) {
     if (!units.length) return;
     const { a, b } = visual ? selection() : { a: pos(), b: pos() };
     if (visual === "line") frozenRows = { a, b };
-    const body = { start: lineOf(a.i), end: lineOf(b.i) };
+    const start = lineOf(a.i), end = lineOf(b.i);
+    anchor = { start, end, quote: state.units.filter((u) => start <= u.line && u.line <= end).map((u) => u.text) };
     const partial = visual === "line" && hasRows(a.i) && hasRows(b.i)
       && (a.col > 0 || b.col < lengthOf(b.i) - 1);
     if (visual === "char" || partial) {
-      body.excerpt = selectedText(a, b);
-      body.col = a.col;
-      if (!body.excerpt) { say("selection has no text", true); return; }
+      anchor.excerpt = selectedText(a, b);
+      anchor.col = a.col;
+      if (!anchor.excerpt) { say("selection has no text", true); return; }
       const part = partAt(a.i, a.col);
-      if (part && a.i === b.i && part === partAt(b.i, b.col)) body.element = part.dataset.label;
+      if (part && a.i === b.i && part === partAt(b.i, b.col)) anchor.element = part.dataset.label;
     } else if (a.i === b.i && labelled(a.i)[element]) {
-      body.element = labelled(a.i)[element].dataset.label;
+      anchor.element = labelled(a.i)[element].dataset.label;
     }
-    const state = a.i === b.i && isWidget(a.i) && widgetState.get(units[a.i].querySelector("iframe"));
-    if (state && Object.keys(state).length) body.state = state;
-    compose = { key: `new:${body.start}-${body.end}-${body.element || ""}-${body.excerpt || ""}`,
-      label: `New comment · ${where(body)}`, body };
+    const values = a.i === b.i && isWidget(a.i) && widgetState.get(units[a.i].querySelector("iframe"));
+    if (values && Object.keys(values).length) anchor.state = values;
   }
+  const same = (a) => !a.outdated && ["start", "end", "element", "excerpt", "col"].every((k) => a[k] === anchor[k]);
+  const existing = annotations().find((a) => same(a.anchor));
+  if (existing) { editAnnotation({ ...existing, anchor }); return; }
+  compose = { key: `new:${anchor.start}-${anchor.end}-${anchor.element || ""}-${anchor.excerpt || ""}`,
+    label: `New annotation · ${where(anchor)}`, id: newId(), anchor, note: "" };
   openComposer();
 }
 
-function startReply(thread) {
-  if (closed()) { say("session closed: comments are disabled", true); return; }
-  if (!thread) { say("no conversation here", true); return; }
-  activate(thread.id);
-  compose = { key: `reply:${thread.id}`, label: `Reply · ${where(thread.anchor)}`, body: { thread: thread.id } };
+function editAnnotation(annotation) {
+  if (!annotation) { say("no annotation here", true); return; }
+  activate(annotation.id);
+  compose = { key: annotation.id, label: `Edit · ${where(annotation.anchor)}`, ...annotation };
   openComposer();
+}
+
+function deleteAnnotation(annotation) {
+  if (!annotation) { say("no annotation here", true); return; }
+  if (active === annotation.id) active = null;
+  drafts.delete(annotation.id);
+  change([{ id: annotation.id, note: null }]);
+  say("annotation deleted");
+}
+
+// The annotation a key acts on: the active one in the panel, else the one under the cursor.
+function current() {
+  if (pane === "notes") return annotations().find((a) => a.id === active);
+  const here = annotationsAt(lineOf(cursor));
+  return here.find((a) => a.id === active) || here[0];
 }
 
 function openComposer() {
@@ -951,11 +969,11 @@ function openComposer() {
   editor = { head: 0, anchor: null, line: false, count: "", prefix: "", column: null };
   count = ""; prefix = "";
   if (!panelOpen) setPanel(true);
-  renderThreads();
+  renderAnnotations();
   const input = $("composer-input");
   input.readOnly = false;
   input.classList.remove("normal");
-  input.value = drafts.get(compose.key) || "";
+  input.value = drafts.get(compose.key) ?? compose.note;
   commentUndo = [];
   insertBefore = { value: input.value, head: 0 };
   input.focus();
@@ -963,33 +981,67 @@ function openComposer() {
   renderStatus();
 }
 
-function leaveInsert(sent = false) {
+function leaveInsert(saved = false) {
   if (compose) {
     const text = $("composer-input").value;
-    if (sent || !text.trim()) drafts.delete(compose.key); else drafts.set(compose.key, text);
+    if (saved || !text.trim() || text === compose.note) drafts.delete(compose.key); else drafts.set(compose.key, text);
   }
   compose = null;
   mode = "NORMAL";
   endVisual();
   $("composer-input").blur();
   $("composer-input").readOnly = false;
-  renderThreads();
+  renderAnnotations();
   renderCursor(false);
-  if (!sent && drafts.size) say("draft kept");
+  if (!saved && drafts.size) say("draft kept");
 }
 
-async function send() {
-  const content = $("composer-input").value.trim();
-  if (!content) return;
+function save() {
+  const note = $("composer-input").value.trim();
+  if (!note) return;
+  const { id, anchor } = compose;
+  active = id;
+  leaveInsert(true);
+  change([{ id, anchor, note }]);
+  say("annotation saved");
+}
+
+// The same shape as tuicr's :clip: a header, then a numbered list of `path:line` notes.
+function clipText() {
+  const name = state.doc.split("/").at(-1);
+  const items = annotations().map(({ anchor, note }, n) => {
+    const lines = anchor.start === anchor.end ? anchor.start : `${anchor.start}-${anchor.end}`;
+    const quoted = (anchor.excerpt || (anchor.quote || []).join(" ")).replace(/\s+/g, " ").trim();
+    const details = [
+      anchor.outdated && "text since changed",
+      anchor.element && `diagram element: ${anchor.element}`,
+      anchor.state && `widget state: ${JSON.stringify(anchor.state)}`,
+    ].filter(Boolean).join("; ");
+    return `${n + 1}. ${anchor.start ? `\`${name}:${lines}\`` : "Whole document"}`
+      + (quoted ? ` "${anchor.excerpt || anchor.outdated ? quoted : shorten(quoted, 120)}"` : "")
+      + (details ? ` (${details})` : "")
+      + ` - ${note.replace(/\n/g, "\n   ")}`;
+  });
+  return `## Presentation: ${state.doc}\n\nI reviewed this document and have the following comments. Please address them.\n\n${items.join("\n")}\n`;
+}
+
+async function clipAnnotations() {
+  const total = annotations().length;
+  if (!total) { say("no annotations to copy", true); return; }
   try {
-    const result = await api("/api/comment", { ...compose.body, content });
-    activeThread = result.thread;
-    $("composer-input").value = "";
-    leaveInsert(true);
-    say("sent");
+    await navigator.clipboard.writeText(clipText());
+    say(`copied ${total} annotation${total === 1 ? "" : "s"}${drafts.size ? " · unsaved drafts not included" : ""} · :clear starts the next round`);
   } catch (exc) {
-    say(exc.message, true);
+    say(`Could not copy: ${exc.message}`, true);
   }
+}
+
+function clearAnnotations() {
+  const all = annotations();
+  active = null;
+  drafts.clear();
+  change(all.map(({ id }) => ({ id, note: null })));
+  say(`cleared ${all.length} annotation${all.length === 1 ? "" : "s"}`);
 }
 
 // -- search and commands ----------------------------------------------------
@@ -1042,8 +1094,9 @@ function closeBar() {
 
 async function closeSession() {
   try {
+    await sync();
     await api("/api/close", {});
-    say("session closed: conversation saved; reopen to resume");
+    say("session closed: annotations saved; reopen to resume");
     // Browsers refuse unless the tab is script-closable; the message then stays.
     window.close();
   } catch (exc) {
@@ -1061,6 +1114,8 @@ function command(text) {
   const cmd = text.trim();
   if (/^\d+$/.test(cmd)) { endVisual(); moveTo(indexForLine(Number(cmd)), 0); return; }
   if (cmd === "w") printDocument();
+  else if (cmd === "clip") clipAnnotations();
+  else if (cmd === "clear") clearAnnotations();
   else if (cmd === "e" || cmd === "e!" || cmd === "edit") reloadPage();
   else if (cmd === "q" || cmd === "q!") closeSession();
   else if (cmd === "wq" || cmd === "x") { printDocument(); say("Use :q to close after printing"); }
@@ -1080,25 +1135,25 @@ function takeCount() {
 
 function togglePane() {
   if (!panelOpen) setPanel(true);
-  pane = pane === "doc" ? "threads" : "doc";
-  if (pane === "threads" && !activeThread) activeThread = sortedThreads()[0]?.id || null;
-  if (activeThread) activate(activeThread);
+  pane = pane === "doc" ? "notes" : "doc";
+  if (pane === "notes" && !active) active = annotations()[0]?.id || null;
+  if (active) activate(active);
   renderStatus();
 }
 
-function cycleThread(direction, times = 1) {
-  const threads = sortedThreads();
-  if (!threads.length) { say("no conversations", true); return; }
-  let i = threads.findIndex((t) => t.id === activeThread);
+function cycleAnnotation(direction, times = 1) {
+  const all = annotations();
+  if (!all.length) { say("no annotations", true); return; }
+  let i = all.findIndex((a) => a.id === active);
   if (i < 0) {
     const line = lineOf(cursor);
-    const start = direction > 0 ? threads.findIndex((t) => placed(t) && t.anchor.start > line)
-      : threads.findLastIndex((t) => placed(t) && t.anchor.start < line);
-    i = (start < 0 ? (direction > 0 ? 0 : threads.length - 1) : start) - direction;
+    const start = direction > 0 ? all.findIndex((a) => placed(a) && a.anchor.start > line)
+      : all.findLastIndex((a) => placed(a) && a.anchor.start < line);
+    i = (start < 0 ? (direction > 0 ? 0 : all.length - 1) : start) - direction;
   }
-  i = ((i + direction * times) % threads.length + threads.length) % threads.length;
-  activate(threads[i].id);
-  if (pane === "doc") jumpToThread(threads[i]);
+  i = ((i + direction * times) % all.length + all.length) % all.length;
+  activate(all[i].id);
+  if (pane === "doc") jumpToAnnotation(all[i]);
 }
 
 // Vim semantics: V/v toggle their own kind, switch between kinds, and keep the start.
@@ -1211,22 +1266,21 @@ const DOC_KEYS = {
     vstart = here;
     renderCursor();
   },
-  c: () => startComment(), C: () => startComment(true),
-  r: () => startReply(threadsAt(lineOf(cursor)).find((t) => t.id === activeThread) || threadsAt(lineOf(cursor))[0]),
-  Enter: () => { if (isWidget(cursor)) { enterWidget(); return; } const here = threadsAt(lineOf(cursor)); if (here.length) activate(here[0].id); else say("no conversation on this line"); },
-  m: (n) => cycleThread(1, n), M: (n) => cycleThread(-1, n),
+  c: () => startAnnotation(), C: () => startAnnotation(true),
+  i: () => editAnnotation(current()), d: () => { prefix = "d"; },
+  Enter: () => { if (isWidget(cursor)) { enterWidget(); return; } const here = current(); if (here) activate(here.id); else say("no annotation on this line"); },
+  m: (n) => cycleAnnotation(1, n), M: (n) => cycleAnnotation(-1, n),
   "{": (n) => heading(-1, n), "}": (n) => heading(1, n),
   n: () => jumpMatch(1), N: () => jumpMatch(-1),
 };
 
-const THREAD_KEYS = {
-  j: (n) => cycleThread(1, n), ArrowDown: (n) => cycleThread(1, n),
-  k: (n) => cycleThread(-1, n), ArrowUp: (n) => cycleThread(-1, n),
-  m: (n) => cycleThread(1, n), M: (n) => cycleThread(-1, n),
-  G: () => { const t = sortedThreads().at(-1); if (t) activate(t.id); },
-  r: () => startReply(state?.threads.find((t) => t.id === activeThread)),
-  c: () => startReply(state?.threads.find((t) => t.id === activeThread)),
-  Enter: () => { const t = state?.threads.find((x) => x.id === activeThread); if (t) { pane = "doc"; jumpToThread(t); renderStatus(); } },
+const NOTE_KEYS = {
+  j: (n) => cycleAnnotation(1, n), ArrowDown: (n) => cycleAnnotation(1, n),
+  k: (n) => cycleAnnotation(-1, n), ArrowUp: (n) => cycleAnnotation(-1, n),
+  m: (n) => cycleAnnotation(1, n), M: (n) => cycleAnnotation(-1, n),
+  G: () => { const last = annotations().at(-1); if (last) activate(last.id); },
+  i: () => editAnnotation(current()), d: () => { prefix = "d"; },
+  Enter: () => { const a = current(); if (a) { pane = "doc"; jumpToAnnotation(a); renderStatus(); } },
 };
 
 function cycleElement(direction) {
@@ -1306,6 +1360,7 @@ function prefixed(key) {
     return;
   }
   if (seq === "iw" || seq === "ip") { selectObject(key); return; }
+  if (seq === "dd") { deleteAnnotation(current()); return; }
   if (seq === "gg") { moveTo(0, 0); return; }
   if (seq === "gd") { jumpSource(null, n); return; }
   if (seq === "[[") { heading(-1, n); return; }
@@ -1343,7 +1398,7 @@ function normalKey(event) {
   if (key === "?") { count = ""; $("help").showModal(); return; }
   const raw = count !== "";
   const n = takeCount();
-  const action = (pane === "threads" ? THREAD_KEYS : DOC_KEYS)[key];
+  const action = (pane === "notes" ? NOTE_KEYS : DOC_KEYS)[key];
   const before = cursor;
   if (action) action(n, raw);
   if (cursor !== before && isWidget(cursor)) say("widget · Enter to interact");
@@ -1377,7 +1432,7 @@ function insertKey(event) {
     mode = "NORMAL";
     paintEditor();
   }
-  else if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); send(); }
+  else if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); save(); }
 }
 
 function editorLine(text, at) {
@@ -1636,7 +1691,7 @@ document.addEventListener("keydown", (event) => {
 });
 
 $("command").addEventListener("input", () => { if (mode === "SEARCH") runSearch($("command").value); });
-$("composer").addEventListener("submit", (event) => { event.preventDefault(); send(); });
+$("composer").addEventListener("submit", (event) => { event.preventDefault(); save(); });
 $("composer-input").addEventListener("focus", () => { if (compose) renderStatus(); });
 $("composer-input").addEventListener("mouseup", () => {
   if (!compose || mode === "INSERT") return;
@@ -1648,7 +1703,7 @@ $("composer-input").addEventListener("mouseup", () => {
 });
 $("help-button").onclick = () => $("help").showModal();
 // -- widgets: sandboxed iframes that talk only through postMessage ------------
-const widgetState = new WeakMap(); // iframe -> latest control values, sent with comments
+const widgetState = new WeakMap(); // iframe -> latest control values, stored with annotations
 
 function enterWidget() {
   const frame = units[cursor]?.querySelector("iframe");
@@ -1695,18 +1750,18 @@ addEventListener("blur", () => setTimeout(() => {
   say("widget · Esc returns to the page");
 }));
 
-// Closing a conversation preserves its draft, including from the editor's Normal mode.
+// Closing the panel preserves its draft, including from the editor's Normal mode.
 function collapsePanel() {
   if (compose) leaveInsert();
-  activeThread = null;
+  active = null;
   pane = "doc";
   setPanel(false);
   decorate();
-  renderThreads();
+  renderAnnotations();
   renderCursor(false);
 }
 
-$("threads-button").onclick = () => { if (panelOpen) collapsePanel(); else togglePane(); };
+$("annotations-button").onclick = () => { if (panelOpen) collapsePanel(); else togglePane(); };
 $("panel-close").onclick = collapsePanel;
 $("toc-close").onclick = () => setToc(false);
 setToc(tocOpen);
@@ -1726,17 +1781,17 @@ function columnAt(i, point) {
   return rec ? Math.min(rec.start + point.offset, lengthOf(i) - 1) : null;
 }
 
-// Threads under the pointer: excerpt threads by their painted range, line threads by their unit.
-function threadsAtPoint(unit, point) {
+// Annotations under the pointer: excerpts by their painted range, others by their unit.
+function annotationsAtPoint(unit, point) {
   const ids = [];
   if (point?.node.nodeType === Node.TEXT_NODE) {
     for (const hit of excerptHits) {
       if (hit.range.isPointInRange(point.node, point.offset)) ids.push(hit.id);
     }
   }
-  if (unit.classList.contains("has-thread")) {
+  if (unit.classList.contains("has-note")) {
     const painted = new Set(excerptHits.map((hit) => hit.id));
-    for (const thread of threadsAt(Number(unit.dataset.line))) if (!painted.has(thread.id)) ids.push(thread.id);
+    for (const { id } of annotationsAt(Number(unit.dataset.line))) if (!painted.has(id)) ids.push(id);
   }
   return ids;
 }
@@ -1766,14 +1821,16 @@ doc.addEventListener("click", (event) => {
   moveTo(index, at ?? 0, false);
   if (part && labelled(index).indexOf(part) !== element) { element = labelled(index).indexOf(part); renderCursor(false); }
   if (event.shiftKey || visual) return;
-  // Repeated clicks on overlapping threads cycle through them.
-  const ids = threadsAtPoint(unit, point);
-  if (ids.length) activate(ids[(ids.indexOf(activeThread) + 1) % ids.length]);
+  // Repeated clicks on overlapping annotations cycle through them.
+  const ids = annotationsAtPoint(unit, point);
+  if (ids.length) activate(ids[(ids.indexOf(active) + 1) % ids.length]);
 });
 
 doc.addEventListener("mousemove", (event) => {
   const unit = event.target.closest(".u");
-  doc.classList.toggle("over-thread", !!unit && threadsAtPoint(unit, caretAt(event.clientX, event.clientY)).length > 0);
+  doc.classList.toggle("over-note", !!unit && annotationsAtPoint(unit, caretAt(event.clientX, event.clientY)).length > 0);
 });
+
+addEventListener("beforeunload", (event) => { if (outbox.size) event.preventDefault(); });
 
 poll();
