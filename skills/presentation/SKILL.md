@@ -50,21 +50,18 @@ Open once; wait only when the invoking workflow asks for a live loop.
    ```
    Use `--body-file` for long or quoted text. Replies render `**bold**`, `*em*`,
    `` `code` ``, lists, fenced code and `$…$`/`$$…$$` math. Reply before editing so the
-   human sees the answer, then say in the reply what you changed.
+   human sees the answer.
 5. In a requested live loop, wait again.
 
 **MCP feedback (preferred in a live loop).** After `open`, call `connect_review(doc)` on the
 `presentation-feedback` MCP server, then `receive_feedback(review_id)`, or
 `wait_for_feedback(review_id, author=<model-id>)` for a live loop. Each batch holds ordered
 events: answer each non-`superseded` `message` with
-`reply(review_id, message_id, message_version, content, author, verdict?, task?)`
-(it replies at the thread's current tail; change requests use verdict
-`accepted` with a one-line `task` or `declined`; questions and remarks omit the
-verdict), skip `withdrawn`, and stop on `closure` —
+`reply(review_id, message_id, message_version, content, author)`
+(it replies at the thread's current tail), skip `withdrawn`, and stop on `closure` —
 closure is not approval. Then `acknowledge_feedback(review_id, batch_id)`; an
 unacknowledged batch replays, also after a server restart, so never duplicate a
-reply. Revise the document as in step 4: presentation work is not batched, so
-apply accepted changes immediately.
+reply. Revise the document as in step 4: presentation work is not batched.
 
 A server with no tab, bridge or agent request for 15 minutes exits on its own;
 threads persist and `open` resumes them. The bridge stops polling at closure.

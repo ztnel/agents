@@ -23,7 +23,7 @@ each script's contract and exit codes.
 ## Non-negotiables
 
 1. **Close the loop in tuicr.** Answer every comment with the feedback
-   server's `reply` and a verdict *before* any work; work waits for the human
+   server's `reply` *before* any work; work waits for the human
    to close the review. A chat summary is not a substitute — the human triages
    in tuicr. See the [Feedback contract](#feedback-contract).
 2. **Open a review without being asked.** Whenever you produce changes a human
@@ -187,22 +187,13 @@ section is the behaviour**, identical for every agent.
    - `closure` — follow the [Close contract](#close-contract). A `superseded`
      closure belongs to an earlier round that has reopened: ignore it.
 3. **Reply before any work.** Every pending comment gets a threaded reply via
-   `reply(review_id, message_id, message_version, content, author, verdict?,
-   task?)`, posted at the original's **exact** anchor; that reply is what
+   `reply(review_id, message_id, message_version, content, author, task?)`,
+   posted at the original's **exact** anchor; that reply is what
    closes it. A `version` mismatch means the comment changed: reread before
    replying. `comment_type` is only a hint — it is user configuration (one
-   human's `note` is another's `question`), so read the intent:
-   - `accepted` — you will make the change. `task` is a one-line brief of the
-     work; `content` says why. The task is **queued**, not started.
-   - `declined` — you will not make it; `content` says why. Any requested
-     change you keep as is is declined, not silently left undecided.
-   - Questions and remarks that request no change are answered in `content`
-     without a verdict.
-
-   A comment that is both a question and an ask ("why 5.0? make it
-   configurable") uses `accepted`: answer the question in `content`. If
-   answering exposes a real defect, accept it and queue the fix.
-4. **Queue, don't work.** Mirror every accepted task in your todo list. Edit
+   human's `note` is another's `question`), so read the intent. Include a
+   `task` (up to 300 characters) when work should be queued.
+4. **Queue, don't work.** Mirror each queued task in your todo list. Edit
    nothing while the review is open: the human batches feedback by deciding
    when to close. `wait_for_feedback` and `reply` refuse once the work tree
    changes; undo the edit and keep it queued. If the human changed files,
@@ -210,7 +201,7 @@ section is the behaviour**, identical for every agent.
 5. **Acknowledge** with `acknowledge_feedback(review_id, batch_id)` once every
    message in the batch has its reply. Then wait again.
 6. **Apply the queue after closure.** The `closure` event carries `queued`,
-   the accepted tasks of this round. With a non-empty queue the verdict is
+   the queued tasks of this round. With a non-empty queue the verdict is
    `changes_queued`, never `approved`. Apply the queue through your own
    ownership model — the contract fixes *when* and *what you promise*, never
    *who edits*; a workflow skill that defines ownership decides the routing.
@@ -221,7 +212,7 @@ section is the behaviour**, identical for every agent.
 8. **Stop at the local boundary.** Unstaged edits and local draft replies only.
 
 `reply` is the only reply channel: it copies the anchor from the message,
-verifies delivery, and records the verdict. Do not post replies with
+verifies delivery, and records any task. Do not post replies with
 `review.py` or `tuicr review add`.
 
 > **No status updates in tuicr.** Proactive agent comments are limited to one
@@ -258,7 +249,7 @@ unanswered comments and unanswered questions remain. Take queued work from
 - `incomplete` means the review closed cleanly but one or more checks failed.
   Report the exact `reasons` and unreviewed/absent/stale files. Also mention
   unanswered registered questions when present; those block approval.
-- `changes_queued` means the review closed cleanly with accepted work queued.
+- `changes_queued` means the review closed cleanly with work queued.
   Apply `queued`, then open a new round; it is never approval.
 - `aborted` means tuicr was killed, crashed, or otherwise did not record a
   clean exit. It is never approval.

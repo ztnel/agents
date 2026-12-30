@@ -1,6 +1,6 @@
-"""Accepted review work, queued until the human closes the review.
+"""Review work queued until the human closes the review.
 
-The feedback bridge records an ``accepted`` reply here; the review launcher
+The feedback bridge records optional tasks here; the review launcher
 reads the open queue when the review closes, so approval cannot hide pending
 work, and archives it when the next round opens. Both share the bridge's
 inbox database. Stdlib only: launchers run without ``mcp``.
