@@ -53,7 +53,7 @@ These rules are non-negotiable.
 6. **Never auto-commit; present unstaged + your own diff.** Make the change as an
    unstaged edit, then show the human a `agents_md.py diff` (snapshot vs. current)
    plus a short change summary. `AGENTS.md` is usually **gitignored**, so
-   `git diff`/tuicr will not show it — the snapshot diff is the review artifact.
+   `git diff` will not show it — the snapshot diff is the review artifact.
    Committing (if the human asks) is a separate, human-gated step.
 7. **Surgical & style-preserving.** Touch only the rules the request is about.
    Match the file's existing heading depth, numbering vs. bullets, tone, and

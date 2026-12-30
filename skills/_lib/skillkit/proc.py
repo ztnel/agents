@@ -8,7 +8,6 @@ shell                         here
 ``command -v x``              :func:`which`
 ``setsid`` / ``nohup ... &``  :func:`detach` (``start_new_session=True``)
 ``kill -0 "$pid"``            :func:`pid_alive`
-``ps -o ppid= -p "$pid"``     :func:`parent_pid` (reads /proc when it exists)
 ``$(cmd)`` with ``set -e``    :func:`run` with ``check=True``
 ============================  ==========================================
 
@@ -30,9 +29,6 @@ from pathlib import Path
 from typing import Iterable, Mapping, Sequence
 
 from .errors import MissingDependency
-
-#: Guard against a cycle in reported parentage wedging the ancestry walk.
-_MAX_ANCESTRY_DEPTH = 64
 
 
 @dataclass(frozen=True)
@@ -295,86 +291,6 @@ def pid_alive(pid: int) -> bool:
     except OSError:
         return False
     return True
-
-
-def parent_pid(pid: int) -> int | None:
-    """PPID of *pid*, or None if it cannot be determined.
-
-    Prefers ``/proc/<pid>/stat`` on Linux because ancestry checks can run in
-    hot loops and spawning ``ps`` there costs more than the check.
-    Falls back to ``ps``, which is specified by POSIX and present on macOS.
-    """
-    stat_path = Path(f"/proc/{pid}/stat")
-    if stat_path.exists():
-        try:
-            raw = stat_path.read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            return None
-        # comm is parenthesised and may itself contain spaces or ')', so the
-        # fields after it must be located from the LAST ')'.
-        close = raw.rfind(")")
-        if close != -1:
-            fields = raw[close + 2 :].split()
-            if len(fields) >= 2 and fields[1].isdigit():
-                return int(fields[1])
-        return None
-
-    result = run(["ps", "-o", "ppid=", "-p", str(pid)])
-    text = result.stdout.strip()
-    return int(text) if result.ok and text.isdigit() else None
-
-
-def is_ancestor(ancestor: int, pid: int) -> bool:
-    """Whether *ancestor* appears anywhere in *pid*'s parent chain."""
-    current: int | None = pid
-    for _ in range(_MAX_ANCESTRY_DEPTH):
-        if current is None or current <= 1:
-            return False
-        if current == ancestor:
-            return True
-        current = parent_pid(current)
-    return False
-
-
-def descendant_commands(root: int) -> list[str]:
-    """Base names of every process descending from *root*, *root* included.
-
-    One ``ps`` snapshot, so the walk is consistent and costs a single spawn.
-    """
-    result = run(["ps", "-A", "-o", "pid=,ppid=,comm="])
-    if not result.ok:
-        return []
-    children: dict[int, list[tuple[int, str]]] = {}
-    names: dict[int, str] = {}
-    for line in result.lines():
-        fields = line.split(None, 2)
-        if len(fields) < 3 or not fields[0].isdigit() or not fields[1].isdigit():
-            continue
-        pid, ppid = int(fields[0]), int(fields[1])
-        name = Path(fields[2].strip()).name
-        names[pid] = name
-        children.setdefault(ppid, []).append((pid, name))
-    found: list[str] = []
-    stack = [root]
-    seen: set[int] = set()
-    while stack:
-        pid = stack.pop()
-        if pid in seen:
-            continue
-        seen.add(pid)
-        if pid in names:
-            found.append(names[pid])
-        stack.extend(child for child, _ in children.get(pid, []))
-    return found
-
-
-def pids_related(first: int, second: int) -> bool:
-    """Whether the two PIDs are the same process or one descends from the other.
-
-    Used to bind a tmux pane to an agent session: the session's lock PID and
-    the pane's PID are related when the session runs in that pane.
-    """
-    return first == second or is_ancestor(first, second) or is_ancestor(second, first)
 
 
 def terminate(pid: int, *, timeout: float = 5.0, poll: float = 0.1) -> bool:

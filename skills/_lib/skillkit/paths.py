@@ -41,7 +41,7 @@ def config_home() -> Path:
 
 
 def state_dir(*parts: str, create: bool = False) -> Path:
-    """Path under the XDG state root, e.g. ``state_dir("tuicr", "reviews")``."""
+    """Path under the XDG state root, e.g. ``state_dir("agents", "drafts")``."""
     path = state_home().joinpath(*parts)
     if create:
         path.mkdir(parents=True, exist_ok=True)
@@ -165,7 +165,7 @@ def write_json_atomic(path: str | Path, payload: Any, *, indent: int | None = No
 def read_json(path: str | Path, default: Any = None) -> Any:
     """Load JSON from *path*, returning *default* if absent or unparseable.
 
-    State files are advisory: a corrupted ledger must degrade to "no history"
+    State files are advisory: a corrupted file must degrade to "no history"
     rather than crash a long-running daemon.
     """
     try:

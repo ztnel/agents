@@ -46,10 +46,16 @@ class CommitTest(unittest.TestCase):
         self.assertEqual(git(self.repo, "show", "--name-only", "--format=", "HEAD"), "a.py",
                          "only staged changes are committed")
 
-    def test_author_model_is_required(self):
+    def test_human_only_changes_name_no_model(self):
         result = self.script("--description", "Change a", "--confirm-reviewed")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(git(self.repo, "log", "-1", "--format=%B"), "\n".join([
+            "Change a", "", "Approved-by: Ann <ann@example.com>", "Reviewed-by: Ann <ann@example.com>"]))
+
+    def test_review_confirmation_is_required(self):
+        result = self.script("--description", "Change a")
         self.assertEqual(result.returncode, 1)
-        self.assertIn("--author-model is required", result.stderr)
+        self.assertIn("--confirm-reviewed", result.stderr)
         self.assertEqual(git(self.repo, "rev-parse", "HEAD"), self.base)
 
 

@@ -13,7 +13,7 @@ multiple terminal sessions) need isolated checkouts.
 This skill only handles **worktree lifecycle mechanics**. It does NOT:
 - Decide which module/feature each parallel agent should own (that is a
   human coordination decision — keep it out of the skill).
-- Launch other agent sessions. The user opens a new shell / tmux pane in
+- Launch other agent sessions. The user opens a new shell in
   the new worktree path themselves.
 - Merge, rebase, or open PRs. Use `git` / `gh` for that.
 

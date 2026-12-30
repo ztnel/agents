@@ -1,7 +1,7 @@
 """Error types carrying the process exit code a skill should terminate with.
 
 The shell scripts these replace signalled failure with distinct exit codes
-(``exit 3`` missing dependency, ``exit 4`` bad tmux/session target, ...) and
+(``exit 3`` missing dependency, ``exit 4`` bad target, ...) and
 callers — including the test suites — assert on them. Raising an exception that
 carries its own exit code keeps those contracts intact while still unwinding
 cleanly through Python.

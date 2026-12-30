@@ -12,12 +12,9 @@ Target platforms: Linux, macOS and WSL. The rules that keep that true:
   Those tools differ between GNU and BSD userland and are the single largest
   source of macOS breakage.
 * Never rely on a shell to split, quote or glob. Argument vectors are lists.
-* ``tmux`` backs the ``tmux`` skill's pane management; application skills must
-  not require it. It has no native Windows port, so native Windows is out of
-  scope by design. WSL is the supported path there.
-* Everything is stdlib-only except :mod:`~skillkit.feedback` (and its
-  conformance suite), which needs ``mcp`` pinned in ``_lib/pyproject.toml``;
-  run it with ``uv run --project skills/_lib``.
+* Process handling is POSIX-bound, so native Windows is out of scope; WSL is the
+  supported path there.
+* Everything is stdlib-only.
 
 Import from an entry point with :func:`skillkit.bootstrap.ensure_path`, or rely
 on the ``_lib`` directory already being on ``sys.path``.
@@ -26,11 +23,9 @@ What this module re-exports, and why that line is where it is: the three
 *universal* modules — :mod:`~skillkit.errors`, :mod:`~skillkit.cli` and
 :mod:`~skillkit.proc` — are re-exported whole, because every entry point needs
 them and they cost nothing beyond interpreter startup. The remaining modules are
-imported by path (``from skillkit.tuicrio import ...``) for one of two reasons:
-they bind to a specific external tool and so are only meaningful to a script
-that already depends on it (:mod:`~skillkit.tuicrio`, :mod:`~skillkit.tmuxio`,
-:mod:`~skillkit.gitio`, :mod:`~skillkit.feedback`), or they carry a measurable
-import cost (:mod:`~skillkit.paths` pulls in ``hashlib`` + ``json`` for ~7 ms).
+imported by path (``from skillkit.gitio import ...``): :mod:`~skillkit.gitio`
+is only meaningful to a script that uses ``git``, and :mod:`~skillkit.paths`
+carries a measurable import cost (``hashlib`` + ``json``, ~7 ms).
 Partially re-exporting a module is the one thing to avoid — it makes
 ``from skillkit import SkillError`` work and ``from skillkit import UsageError``
 fail for no discoverable reason.
@@ -56,12 +51,9 @@ from .proc import (
     CommandResult,
     command_of,
     detach,
-    is_ancestor,
     is_wsl,
     iter_missing,
-    parent_pid,
     pid_alive,
-    pids_related,
     require,
     run,
     run_bytes,
@@ -85,13 +77,10 @@ __all__ = [
     "emit_all",
     "error",
     "info",
-    "is_ancestor",
     "is_wsl",
     "iter_missing",
-    "parent_pid",
     "parse_metadata",
     "pid_alive",
-    "pids_related",
     "read_metadata",
     "require",
     "run",

@@ -14,8 +14,8 @@ provenance-table draft format:
   identifiers for ``Identified by`` (neither a valid email nor a concrete
   model ID) are rejected too.
 - ``strip_provenance`` yields exactly the title+body that a caller may want
-  separately from the provenance ledger; publication behavior (whether the
-  ledger is retained on ``issue_write``) is pinned in ``test_issue_review.py``,
+  separately from the provenance block; publication behavior (whether the
+  block is retained on ``issue_write``) is pinned in ``test_issue_review.py``,
   not here.
 """
 
