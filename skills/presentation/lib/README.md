@@ -97,6 +97,11 @@ Diagrams and widgets expand in place with `o` when selected.
 Escape restores the inline view; iframe controls and animation state survive.
 Widgets receive the layout change through `body.fullscreen`.
 
+Profile six chart scenes against a Git revision with
+`uv run --script skills/presentation/tests/benchmark_charts.py --baseline-ref HEAD`.
+The 346px plots sampled 601 points per redraw before width-based sampling and
+243 after; timings vary by machine.
+
 ## `document.py`
 
 `render(markdown)` returns the title, HTML and ordered units (source line, kind,

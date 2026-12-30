@@ -1006,7 +1006,8 @@
       let rows, x0, x1;
       if (plot.over) {
         [x0, x1] = c.x;
-        rows = Array.from({ length: 601 }, (_, i) => { const x = x0 + ((x1 - x0) * i) / 600; return { t: x, v: names.map((n) => num(`charts[${plot.i}].series["${n}"]`, c.series[n], s, 0, x)) }; });
+        const samples = Math.min(600, Math.max(100, Math.ceil(W - pad.l - pad.r)));
+        rows = Array.from({ length: samples + 1 }, (_, i) => { const x = x0 + ((x1 - x0) * i) / samples; return { t: x, v: names.map((n) => num(`charts[${plot.i}].series["${n}"]`, c.series[n], s, 0, x)) }; });
       } else {
         rows = plot.history;
         x0 = Math.max(0, s.t - plot.window); x1 = x0 + plot.window;
