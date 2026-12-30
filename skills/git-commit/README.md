@@ -2,7 +2,7 @@
 
 ## `commit.py`
 
-Commits the changes the human has **already staged** with a provenance trailer
+Commits the **already staged** changes with a provenance trailer
 block. Never stages, never pushes.
 
 ### Usage

@@ -3,16 +3,15 @@
 [![CI](https://img.shields.io/github/actions/workflow/status/ztnel/agents/ci.yml?branch=main)](https://github.com/ztnel/agents/actions/workflows/ci.yml?query=branch%3Amain)
 [![Latest release](https://img.shields.io/github/v/release/ztnel/agents?display_name=tag)](https://github.com/ztnel/agents/releases/latest)
 
-Agent plugin for personal agent infrastructure, supporting GitHub Copilot CLI and Grok Build.
+Agent plugin for personal agent infrastructure for GitHub Copilot CLI and Cursor CLI.
 
 ## Layout
 
-The package follows [Agent Plugins 1.0.0](https://agent-plugins.org/specification) except where a simpler structure loads in every supported client; see [spec deviations](docs/ARCH.md#spec-deviations).
+The package follows [Agent Plugins 1.1.0](https://agent-plugins.org/specification).
 
 - `plugin.json` is the plugin manifest.
-- `.mcp.json` configures the GitHub MCP endpoint.
+- `mcp.json` configures the GitHub MCP endpoint.
 - `skills/` contains Agent Skills discovered as immediate child directories with `SKILL.md`.
-- `agents/` contains custom agents.
 
 ## Install
 
@@ -31,16 +30,29 @@ git clone --branch <version> --depth 1 https://github.com/ztnel/agents.git
 copilot --plugin-dir ./agents
 ```
 
-Grok Build installs a tagged release directly; reinstall after updating:
+Cursor CLI loads a checkout of the tag for one session:
 
 ```console
-grok plugin install ztnel/agents@<version> --trust
+git clone --branch <version> --depth 1 https://github.com/ztnel/agents.git
+agent --plugin-dir ./agents
 ```
 
-Both clients load the skills, the custom agents under `agents/`, and `.mcp.json`.
-Start a custom agent as the main agent with `copilot --agent agents:<name>` (or `/agent agents:<name>`) or `grok --agent agents:<name>`.
+To load it in every session, copy the checkout to `~/.cursor/plugins/local/agents`; replace that folder to update and delete it to uninstall. Cursor skips symlinks to other folders, and loads both copies if you also pass `--plugin-dir`. The GitHub MCP server cannot authenticate in Cursor yet ([#34](https://github.com/ztnel/agents/issues/34)).
+
+Both clients load the skills and `mcp.json`.
+
+## Workflows
+
+Two skills run a whole workflow in the main conversation. Start one by name:
+
+| Workflow | Copilot | Cursor |
+| --- | --- | --- |
+| Take a feature from idea to a reviewed, pushed change | `/agents:developer <feature>` | `/developer <feature>` |
+| Explain a topic on a page you annotate | `/agents:demystifier <topic>` | `/demystifier <topic>` |
+
+## Requirements
+
 The presentation figure check requires `uv`.
-Grok's GitHub MCP connection requires `gh auth login`.
 Commits made through the `git-commit` skill record author models, the approver and reviewers, not the client, so a client's own commit-credit setting has no effect. See [commit provenance](docs/ARCH.md#commit-provenance).
 
 ## Review

@@ -1,6 +1,6 @@
 # Infrastructure megadrawing
 
-System block view of the repository's skills, declared MCP servers, custom agents, and relevant external review surfaces.
+System block view of the repository's skills, declared MCP servers, and relevant external review surfaces.
 This drawing describes the checked-out implementation; it is not a deployment inventory of installed plugins.
 
 **Legend:** arrows show invocation or data flow; dashed arrows show prose workflow constraints, not executable enforcement.
@@ -12,12 +12,12 @@ No review surface sends comments to an agent: the human copies them with `:clip`
 flowchart LR
     human["Human<br/>Annotates, edits, approves"]
 
-    subgraph agents["Custom agents"]
-        agent_developer["developer"]
-        agent_demystifier["demystifier"]
+    subgraph workflows["Workflow skills"]
+        skill_developer["developer"]
+        skill_demystifier["demystifier"]
     end
 
-    subgraph skills["Standalone skills"]
+    subgraph skills["Capability skills"]
         skill_presentation["presentation"]
         skill_writer["writer"]
         skill_github_issue["github-issue"]
@@ -38,23 +38,23 @@ flowchart LR
         external_mmdr["External mmdr MCP / viewer"]
     end
 
-    agent_developer --> skill_presentation
-    agent_developer --> skill_writer
-    agent_developer --> skill_github_issue
-    agent_developer --> skill_git_commit
-    agent_demystifier --> skill_presentation
+    skill_developer --> skill_presentation
+    skill_developer --> skill_writer
+    skill_developer --> skill_github_issue
+    skill_developer --> skill_git_commit
+    skill_demystifier --> skill_presentation
     skill_presentation -->|"open"| presentation_ui
     skill_presentation -->|"open / check"| pdf_renderer
     skill_github_issue --> mcp_github
     human -->|"Opens"| tuicr_ui
     presentation_ui -->|":clip"| human
     tuicr_ui -->|":clip"| human
-    human -->|"Paste / approve"| agents
+    human -->|"Paste / approve"| workflows
 
     classDef capability fill:#15324b,color:#f1f5f9,stroke:#7dd3fc
     classDef contract fill:#42321a,color:#fff7ed,stroke:#fcd34d
     classDef external fill:#302347,color:#f5f3ff,stroke:#c4b5fd
-    class agent_developer,agent_demystifier,human contract
+    class skill_developer,skill_demystifier,human contract
     class skill_presentation,skill_writer,skill_github_issue,skill_git_commit,skill_agents_md,skill_skill_writer,skill_git_worktree capability
     class mcp_github,presentation_ui,pdf_renderer,tuicr_ui,external_mmdr external
 ```
@@ -99,11 +99,11 @@ flowchart LR
 
 | Boundary | Owner and mechanism |
 |---|---|
-| Capability versus workflow | Skills own capabilities; custom agents compose them. This is a prose contract, not a runtime sandbox. |
+| Capability versus workflow | Capability skills own capabilities; the `developer` and `demystifier` workflow skills invoke them by name. This is a prose contract, not a runtime sandbox. |
 | Shared implementation | `skills/_lib/skillkit` supplies primitives used by agents-md, git-commit, git-worktree, presentation, skill-writer and `_toolkit`. It is a library, not a discoverable skill. |
 | Review versus approval | Approval is an explicit statement by the human in the conversation. Pasted comments, annotations and closed review tools are not approval. This is a prose contract: no code verifies it. `git-commit` only requires the agent to assert it with `--confirm-reviewed`. |
 | Human edits | The human may edit any file at any time. No ownership or content check blocks the commit; agents must keep those edits. This is a prose contract. |
-| Review comments | They belong to the human. No server or tool in this repository gives them to an agent, so waiting costs no tokens. The developer agent must not open, poll, read or comment in a review tool. This is a prose contract. |
+| Review comments | They belong to the human. No server or tool in this repository gives them to an agent, so waiting costs no tokens. The `developer` skill must not open, poll, read or comment in a review tool. This is a prose contract. |
 | Presentation annotations | One plain-text note per anchor, with no replies. The page owns them: writing, `:clip` and printing work without the server, which stores changes when it returns. Agents answer in the conversation or by revising the document, which updates the page. |
 | Presentation authorship | The server credits each document revision to the model that last identified itself through `open`, including any human edits made since, and shows the names in the page header and printed pages. Model ids are self-declared, not verified. |
 | Presentation export | `:w` opens the native browser print dialog online or offline; the human chooses Save as PDF and enables background graphics. No companion Markdown is saved. `:wq` leaves the session open because browsers cannot report whether printing was canceled. |
@@ -113,15 +113,15 @@ flowchart LR
 | Figure check | `presentation.py check` renders each figure in local Playwright/Chromium with all other requests aborted, sweeps scene parameters to their limits and returns errors, warnings and screenshots. `open` runs the same check and refuses a page with errors; warnings are only reported, and a missing renderer skips the check. |
 | Fullscreen diagrams | Press `o` on a selected figure to open an in-place browser popover; Escape restores its inline view without moving or reloading it. Keyboard focus stays in its controls. Widget `postMessage` layout updates toggle `body.fullscreen`, keeping visualization and controls separate. |
 | Claim status | Optional `[!verified]`, `[!derived]` and `[!assumed]` badges persist in Markdown and render on the page/PDF. Agents use them selectively for evidence or uncertainty, not page descriptions or instructions (a prose policy). The renderer flags verified claims without a defined attached citation; it does not fact-check them. |
-| Client neutrality | Skills and agents name capabilities, never a client or its tools; `tests/test_host_neutral.py` enforces it. Client facts live in package-root files and `tests/smoke/<client>.py`. Default/CI discovery checks run only for Copilot for now; the standalone Grok check remains available. |
+| Client neutrality | Skills name capabilities, never a client or its tools; `tests/test_host_neutral.py` enforces it. Client facts live in package-root files and `tests/smoke/<client>.py`. Copilot and Cursor are the [supported clients](ARCH.md#design-criteria). CI runs discovery for Copilot only. |
 | Commit provenance | `git-commit` commits with `Generated-by`, `Approved-by` and `Reviewed-by` trailers and does not identify the client. See [commit provenance](ARCH.md#commit-provenance). |
-| Diagram maintenance | `tests/test_infrastructure_drawing.py` checks owned skill/agent/MCP node inventory. Humans audit relationship accuracy, design separation, and policy meaning. |
+| Diagram maintenance | `tests/test_infrastructure_drawing.py` checks owned skill/MCP node inventory. Humans audit relationship accuracy, design separation, and policy meaning. |
 
-Standalone support skills remain task-triggered, not fabricated dependencies of every custom agent.
+Standalone support skills remain task-triggered, not fabricated dependencies of every workflow skill.
 The external `mermaid-review` skill and mmdr package belong to the separate mmdr repository; built-in host tools and stale installed plugin versions are outside this repository's inventory.
 `writer` has a standalone comparison helper; do not infer a shared-library dependency from group membership.
 
 ## Sources of truth
 
-[Plugin registration](../plugin.json), [MCP configuration](../.mcp.json), [skill contracts](../skills/), and [custom-agent contracts](../agents/) define the owned inventory and invocation rules.
+[Plugin registration](../plugin.json), [MCP configuration](../mcp.json), and [skill contracts](../skills/) define the owned inventory and invocation rules.
 Update this drawing in the same change as infrastructure additions, removals, rewiring, or policy-enforcement changes; preserve stable node IDs for review.

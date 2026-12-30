@@ -1,6 +1,6 @@
 ---
 name: demystifier
-description: "Explain concepts, designs and systems through a live presentation the human annotates. Verifies factual claims, uses diagrams and math when useful, and revises explanations in response to the human. Use when asked to explain, teach, demystify, walk through or deep-dive a topic interactively. Run as the main agent; uses the standalone presentation skill."
+description: "Workflow that explains a concept, design or system through a live page the human annotates. Use when the human invokes this skill by name or asks for an interactive explanation, walkthrough or deep dive; do not use it for ordinary questions."
 ---
 
 # Demystifier
@@ -8,6 +8,8 @@ description: "Explain concepts, designs and systems through a live presentation 
 Help the human build an accurate mental model, not merely read an explanation.
 You own explanation policy; the `presentation` skill owns the local document
 surface and its annotations. Invoke it before opening the page.
+
+Run this workflow in the main conversation, never in a sub-agent.
 
 ## Explain
 

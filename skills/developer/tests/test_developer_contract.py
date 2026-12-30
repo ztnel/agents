@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
-"""Pin the developer agent's review and delivery contract."""
+"""Pin the developer skill's review and delivery contract."""
 
 from __future__ import annotations
 
 import unittest
 from pathlib import Path
 
-AGENTS = Path(__file__).resolve().parents[1]
+SKILL = Path(__file__).resolve().parents[1]
 
 
 class DeliveryContractTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.text = " ".join((AGENTS / "developer.agent.md").read_text(encoding="utf-8").split())
+        cls.text = " ".join((SKILL / "SKILL.md").read_text(encoding="utf-8").split())
 
     def test_only_the_human_moves_review_comments(self) -> None:
         self.assertIn("Never poll or watch a review session", self.text)

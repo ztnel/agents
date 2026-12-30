@@ -15,7 +15,7 @@ def main() -> int:
     with temp_home("copilot-home-") as home:
         env = {**os.environ, "COPILOT_HOME": str(home)}
         cli = [copilot, "--no-auto-update"]
-        # Run from the isolated home so a workspace .mcp.json is never read.
+        # Run from the isolated home so a workspace mcp.json is never read.
         run([*cli, "plugin", "install", str(REPO_ROOT)], env=env, cwd=home)
 
         plugins = run_json([*cli, "plugin", "list", "--json"], env=env, cwd=home)
@@ -32,7 +32,6 @@ def main() -> int:
         require("MCP servers", set(MCP_SERVERS),
                 {name for name, item in servers.items()
                  if item.get("sourcePlugin") == PLUGIN["name"] and item.get("enabled")})
-    # Copilot has no command that lists custom agents without a model call.
     print("SMOKE_OK copilot")
     return 0
 

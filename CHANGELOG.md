@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Changed
+- `developer` and `demystifier` are skills instead of custom agents, so they run in the main conversation in both Copilot and Cursor. Start them with `/agents:developer` in Copilot or `/developer` in Cursor.
+- The package follows Agent Plugins 1.1.0 with no deviations: `plugin.json` declares `$schema`, and `mcp.json` replaces `.mcp.json`.
+- `git-commit`: when nothing is staged, the agent stages the paths the human approved, by name, instead of asking the human to do it.
+- Copilot CLI and Cursor CLI are the supported clients. `docs/ARCH.md` lists Cursor's open gaps.
+
+### Removed
+- The `agents/` directory. `copilot --agent agents:developer` no longer works.
+- Grok Build support, including its smoke test and the GitHub token helper.
+
 ## [0.8.0] - 2026-12-30
 
 ### Added

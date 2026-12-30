@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Shared content (``skills/``, ``agents/``) names no agent host or host tool.
+"""Shared content (``skills/``) names no agent host or host tool.
 
 Host-specific facts belong in package-root files, ``tests/``, CI and docs.
 Model IDs (``grok-4.6``, ``claude-opus-4.8``) and the ``githubcopilot.com``
@@ -14,14 +14,14 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SHARED = ("skills", "agents")
+SHARED = ("skills",)
 SKIP_PARTS = {".venv", "__pycache__", "node_modules", ".pytest_cache"}
 
 HOST = re.compile(
     r"""(?ix)
       (?<![a-z])copilot(?![a-z])
     | (?<![a-z])grok(?![a-z]|-\d)
-    | cursor[-\ ](?:cli|agent) | cursoragent | \.cursor/
+    | cursor[-\ ](?:cli|agent) | cursoragent | \.cursor(?:-plugin)?/
     | claude[-\ ]code | \.claude/ | (?<![a-z])claude_
     | \b(?:ask_user|write_agent|read_agent|list_agents)\b
     | `task`\ tool | \btask\ tool\b | session\ database | session\ files\ folder
@@ -53,10 +53,10 @@ class HostNeutralTest(unittest.TestCase):
     def test_seeded_host_names_are_caught(self):
         with tempfile.TemporaryDirectory() as temp:
             seeded = Path(temp) / "SKILL.md"
-            seeded.write_text("Run `copilot skill list`, read $GROK_HOME, use .claude/ or the ask_user tool.\n"
+            seeded.write_text("Run `copilot skill list`, read $GROK_HOME, use .claude/, .cursor-plugin/ or the ask_user tool.\n"
                               "Model grok-4.6 and claude-opus-4.8 at api.githubcopilot.com; move the cursor.\n")
             hits = [hit.rsplit(": ", 1)[1] for hit in violations([Path(temp)])]
-        self.assertEqual(hits, ["copilot", "GROK", ".claude/", "ask_user"])
+        self.assertEqual(hits, ["copilot", "GROK", ".claude/", ".cursor-plugin/", "ask_user"])
 
 
 if __name__ == "__main__":
