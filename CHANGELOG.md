@@ -9,6 +9,7 @@ All notable changes to this project will be documented in this file.
 - Scene charts redraw fewer points, so heavy pages animate more smoothly.
 
 ### Fixed
+- Printed figures and scenes keep the page's dark background instead of turning white.
 - `o` expands a clicked scene or widget without pressing `Esc` first.
 
 ### Removed

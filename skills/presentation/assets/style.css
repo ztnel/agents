@@ -252,7 +252,8 @@ button:hover { background: var(--border); }
   main { display: block; }
   .authored:not([hidden]) { display: block; position: fixed; right: 5mm; bottom: 18mm; writing-mode: vertical-rl; font-size: 10px; color: var(--muted); opacity: .75; }
   #doc { overflow: visible; padding: 18mm 16mm; }
-  .u { background: none !important; box-shadow: none !important; text-decoration: none !important; outline: none !important; }
+  .u:not(figure) { background: none !important; }
+  .u { box-shadow: none !important; text-decoration: none !important; outline: none !important; }
   .u[data-count]::after { display: none; }
   #doc svg [data-label].element { filter: none; }
   #doc figure.u-diagram > svg { outline: none !important; }
