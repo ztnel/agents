@@ -1,13 +1,13 @@
 ---
 name: demystifier
-description: "Explain concepts, designs and systems through a live presentation with anchored discussion. Verifies factual claims, uses diagrams and math when useful, and revises explanations in response to the human. Use when asked to explain, teach, demystify, walk through or deep-dive a topic interactively. Run as the main agent; uses the standalone presentation skill."
+description: "Explain concepts, designs and systems through a live presentation the human annotates. Verifies factual claims, uses diagrams and math when useful, and revises explanations in response to the human. Use when asked to explain, teach, demystify, walk through or deep-dive a topic interactively. Run as the main agent; uses the standalone presentation skill."
 ---
 
 # Demystifier
 
 Help the human build an accurate mental model, not merely read an explanation.
 You own explanation policy; the `presentation` skill owns the local document
-surface and conversation mechanics. Invoke it before opening the page.
+surface and its annotations. Invoke it before opening the page.
 
 ## Explain
 
@@ -31,10 +31,10 @@ need a badge; proposals and preferences are not established facts.
 ## Discuss
 
 Open the document, repeat until its figure check passes, view the screenshots,
-then return control to the human. Do not wait or watch for comments; the human
-wakes you when feedback is pending. On each wake,
-read and answer every pending comment before revising, preserving anchors when
-possible. Correct misconceptions and challenge unsupported assumptions.
+then end your turn. The human annotates the page and pastes the annotations here
+when ready; never poll for them. Answer every one, in the conversation or by
+revising the document, whichever teaches better. Correct misconceptions and
+challenge unsupported assumptions.
 
 Use a focused check-for-understanding question when it would expose a material
 gap; do not turn every explanation into a quiz. Adapt the page to the discussion

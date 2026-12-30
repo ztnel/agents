@@ -36,15 +36,14 @@ Keep proposed requirements distinct. Use presentation's claim badges selectively
 for evidence or uncertainty, with citations for verified facts; page descriptions,
 requirements and instructions do not need classification.
 Prefer diagrams: use one wherever structure, flow, state or a tradeoff can be
-shown; keep prose for what a diagram cannot carry. Once the brief is open, stay
-in the `presentation-feedback` `wait_for_feedback` loop: answer every comment
-in its thread and revise the brief before proceeding. Put open decisions in
-the brief, not in a structured question to the human; ask one only when the
-loop has nothing pending, and never while it does.
-Require explicit human agreement on the current brief, preferably in a
-presentation thread. Closing the page is not agreement and does not
-authorize coding. Record the agreed brief and the human's agreement in your
-session state; a material revision needs fresh agreement.
+shown; keep prose for what a diagram cannot carry. Put open decisions in the
+brief. Once it is open, end your turn: the human annotates the page and pastes
+the result here. Revise the brief, answer what needs an answer, and end your
+turn again.
+Require explicit human agreement on the current brief in the conversation.
+Annotations or closing the page are not agreement and do not authorize coding.
+Record the agreed brief in your session state; a material revision needs fresh
+agreement.
 
 ### Reconsider before extending
 

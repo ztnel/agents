@@ -1,6 +1,6 @@
 # `presentation/lib`
 
-Python 3.11+, standard library except the feedback MCP and PDF renderer. Shared
+Python 3.11+, standard library except the figure checker. Shared
 primitives come from [`../../_lib/skillkit`](../../_lib/README.md).
 
 ## `presentation.py <command> <doc.md> …`
@@ -10,43 +10,41 @@ codes (`2` usage, `4` no server for the document).
 
 | Command | Contract |
 |---|---|
-| `open --model M [--no-browser \| --browser] [--restart]` | Run `check`; on an error return `opened: false` and exit 1, leaving any running server alone. Otherwise start or reuse the server and open a tab on start (`--browser` forces one). If the renderer is unavailable, `check.ok` is `null` with the reason in `skipped`, and the page still opens. `--restart` preserves port and token so tabs reconnect. Credits `M` with changes since the last agent call. Returns `opened`, `url`, `reused`, `pid`, `tab`, `authors`, `check` and `pending` |
+| `open --model M [--no-browser \| --browser] [--restart]` | Run `check`; on an error return `opened: false` and exit 1, leaving any running server alone. Otherwise start or reuse the server and open a tab on start (`--browser` forces one). If the renderer is unavailable, `check.ok` is `null` with the reason in `skipped`, and the page still opens. `--restart` preserves port and token so tabs reconnect. Credits `M` with changes since the last `open`. Returns `opened`, `url`, `reused`, `pid`, `tab`, `authors` and `check` |
 | `check [--shots DIR]` | Render and audit every figure without a server; returns `ok`, `next` and `figures` |
-| `wait --model M [--timeout S]` | Block 1–300 s; returns `status` (`feedback`, `timeout`, `closed`) and `pending` threads with `context`. Returns `closed` after the session ended even though the server has exited |
-| `read` | All threads with `context`, plus `pending` |
-| `reply --model M --thread T (--body \| --body-file)` | Append an agent message to a thread |
-| `ask --model M (--line N [--end N] [--element L \| --text T] \| --document) (--body \| --body-file)` | Start an agent thread |
-| `close` | End the session; waits return `closed` and the server exits |
+| `close` | End the session; the server exits |
 | `list` | Running sessions |
 | `serve` | Internal: the detached server process started by `open` |
 
 State lives in `$XDG_STATE_HOME/demystify/<hash-of-doc-path>/`:
-`session.json` (port, token, pid; mode 0600), `threads.json` (conversation,
+`session.json` (port, token, pid; mode 0600), `annotations.json` (annotations,
 closed flag and credited authors) and `server.log`.
-The legacy directory name preserves conversations from before the skill split.
-Session closure signals the end of discussion, never workflow approval.
-
-## `feedback_server.py`
-
-Stdio MCP server `presentation-feedback`, run from the plugin's `.mcp.json` as a
-PEP 723 script (`uv run --script`; needs `mcp`). Adds `connect_review(doc)` —
-requires a running `presentation.py open <doc>` — to the common tools from
-[`skillkit.feedback`](../../_lib/README.md#review-feedback-contract), using the
-server's local `/agent/*` routes. `reply` answers the thread's current human
-tail. While `wait_for_feedback` blocks, a one-second heartbeat renews a
-three-second presence lease; completion clears it. Native waits track the
-connection, not an inferred working period. The dot is red otherwise.
-Closure is the session's closed flag; it never implies approval.
+Closing a session never means workflow approval.
 
 ## `server.py`
 
-`Session` holds the rendered document, threads and agent presence behind one
-condition variable. A watcher re-renders on mtime change and relocates anchors.
-HTTP routes: `/api/state` (browser long-poll), `/api/comment`, `/api/close`,
-and `/agent/{author,wait,read,post,presence,close}`. All require the
-`X-Token` header. `/widget/<hash>` serves a widget's HTML without the token,
-under a CSP with `sandbox allow-scripts` and no network sources; comments on a
-widget may carry its reported `state` (≤2000 chars of JSON).
+`Session` holds the rendered document and annotations behind one condition
+variable. A watcher re-renders on mtime change and relocates anchors.
+HTTP routes: `/api/state` (browser long-poll), `/api/annotations`, `/api/close`,
+and `/agent/{author,close}`. All require the `X-Token` header.
+`/widget/<hash>` serves a widget's HTML without the token, under a CSP with
+`sandbox allow-scripts` and no network sources.
+
+## Annotations
+
+An annotation is `{id, anchor, note}`: one plain-text note per anchor, with no
+replies. `anchor` holds the source lines, their quoted text and, where they apply,
+the exact `excerpt`, diagram `element` or widget `state`; `start: 0` is the whole
+document.
+
+The page owns annotations. It applies each change at once, then posts
+`{changes: [annotation, …]}`; `note: null` deletes. Changes that cannot be stored
+stay in the tab and are sent again when the server returns, and the browser warns
+before closing a tab that still holds some. The server relocates incoming anchors,
+since the document may have changed meanwhile.
+
+`:clip` builds the copied text in the page, in the shape of tuicr's `:clip`, so it
+needs no server. No route gives annotations to an agent.
 
 ## `check_page.py`
 
@@ -89,15 +87,27 @@ Profile six chart scenes against a Git revision with
 The 346px plots sampled 601 points per redraw before width-based sampling and
 243 after; timings vary by machine.
 
+## Server-free operation
+
+A loaded tab views, animates, annotates, copies and prints without the server.
+The server is still needed to load the page, show document edits, keep
+annotations across reloads and end the session.
+
+A standalone page would need the assets inlined into one HTML file and
+annotations in browser storage. Live updates would be lost: browsers do not
+generally let a page watch arbitrary local files without permission;
+[file-system APIs](https://developer.mozilla.org/en-US/docs/Web/API/File_System_API)
+and [`file:` origins](https://developer.mozilla.org/en-US/docs/Web/Security/Defenses/Same-origin_policy#file_origins)
+also differ between browsers. This mode is not implemented.
+
 ## `document.py`
 
 `render(markdown)` returns the title, HTML and ordered units (source line, kind,
-plain text, diagram labels) and widget bodies keyed by content hash. `relocate(anchor, units)` moves an anchor to the
-unique exact match of its quoted units or marks it outdated.
-`message_html(text)` renders a comment's inline spans, lists, fenced code and
-display math; the server adds it to each message as `html`.
+plain text, diagram labels) and widget bodies keyed by content hash. `relocate(anchor, units)` keeps an
+anchor whose text is still at its line, moves it to the unique exact match of its
+quoted units, or marks it outdated.
 Code fences retain `data-lang`; the browser's local Highlight.js bundle colours
-both page and comment code, preserving source-line units and selection anchors.
+it, preserving source-line units and selection anchors.
 Numeric `[^N]` citations render as links to a generated final Sources section;
 `[^N]: …` defines a source. Diagram, widget and math fences accept citations in
 their opening info. Badge digits stay outside selectable anchor text. Missing
@@ -105,7 +115,7 @@ definitions produce a visible warning entry; duplicate definitions raise
 `ValueError`, reported by the server while retaining the last valid revision.
 `[!verified]`, `[!derived]` and `[!assumed]` render claim badges outside anchor
 text, including on SVG/widget/math fences. Verified claims need a defined
-attached citation or show a warning; changing status preserves comment anchors.
+attached citation or show a warning; changing status preserves anchors.
 
 ## `latex.py`
 

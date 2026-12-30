@@ -37,19 +37,20 @@ function client() {
     document, sessionStorage: storage, localStorage: storage,
     location: { hash: "" }, addEventListener() {},
     ResizeObserver: class { observe() {} },
+    crypto: globalThis.crypto,
     fetch: () => new Promise(() => {}),
     navigator: { clipboard: { async writeText(text) { copied.push(text); } } },
   });
   vm.runInContext(readFileSync(new URL("../assets/app.js", import.meta.url), "utf8"), context);
   const run = (code) => vm.runInContext(code, context);
-  run(`state = {threads: [], closed: false}; renderCursor = () => {};`);
+  run(`state = {annotations: [], units: [], doc: "/work/doc.md", closed: false}; renderCursor = () => {};`);
   const key = (key) => {
     context.key = key;
     run(`editorKey({key, preventDefault() {}})`);
   };
   function edit(text) {
     context.text = text;
-    run(`compose = {key: "test", label: "Test", body: {}}; openComposer();
+    run(`compose = {key: "test", label: "Test", id: "test", anchor: {start: 0, end: 0, quote: []}, note: ""}; openComposer();
       $("composer-input").value = text;
       $("composer-input").setSelectionRange(text.length, text.length);`);
   }
@@ -124,16 +125,21 @@ test("document y copies a visual selection; Escape and denied clipboard writes s
   assert.equal(run('$("message").textContent'), "no text to yank here");
 });
 
-test("the agent indicator drops stale working and unreachable presence", () => {
-  const { run } = client();
-  run(`state.agent = {state: "waiting", models: ["test-agent"]}; renderAgent();`);
-  assert.equal(run('$("agent-dot").className'), "dot waiting");
-  run(`state.agent.state = "working"; renderAgent();`);
-  assert.equal(run('$("agent-dot").className'), "dot offline");
-  run(`state.agent.state = "waiting"; reachable = false; renderAgent();`);
-  assert.equal(run('$("agent-dot").className'), "dot offline");
-  run(`reachable = true; state.closed = true; renderAgent();`);
-  assert.equal(run('$("agent-dot").className'), "dot offline");
+test("clip copies one numbered line per annotation, and clear empties the list", async () => {
+  const { run, copied } = client();
+  run('command("clip");');
+  await new Promise(setImmediate);
+  assert.equal(copied.length, 0, "nothing to copy leaves the clipboard alone");
+  run(`change([{id: "b", note: "Second\\nline", anchor: {start: 7, end: 9, quote: ["Seven", "Nine"], outdated: true}},
+      {id: "a", note: "First", anchor: {start: 3, end: 3, quote: ["Whole line"], excerpt: "line"}}]);
+    command("clip");`);
+  await new Promise(setImmediate);
+  const text = copied.at(-1);
+  assert.match(text, /^## Presentation: \/work\/doc\.md\n/);
+  assert.match(text, /1\. `doc\.md:3` "line" - First\n/);
+  assert.match(text, /2\. `doc\.md:7-9` "Seven Nine" \(.+\) - Second\n\s+line/);
+  run('command("clear");');
+  assert.equal(run("annotations().length"), 0);
 });
 
 test("w and wq open native printing without closing the session", () => {
@@ -188,7 +194,7 @@ test("closing the panel from either mode keeps a draft and reopening starts Inse
   key("Escape"); key("Escape");
   assert.equal(run("compose"), null);
   assert.equal(run('drafts.get("test")'), "kept");
-  run(`compose = {key: "test", label: "Test", body: {}}; openComposer();`);
+  run(`compose = {key: "test", label: "Test", id: "test", anchor: {start: 0, end: 0, quote: []}, note: ""}; openComposer();`);
   assert.equal(input.value, "kept");
   assert.equal(input.readOnly, false);
   assert.equal(input.classList.contains("normal"), false);
@@ -221,7 +227,7 @@ test("a delayed clipboard write does not pull the comment back out of Insert mod
   assert.equal(run('$("composer-input").readOnly'), false);
 });
 
-test("a live thread refresh keeps the composer connected, focused and in Normal mode", () => {
+test("a live annotation refresh keeps the composer connected, focused and in Normal mode", () => {
   const { run, edit, key, input } = client();
   edit("keep this draft");
   key("Escape");
@@ -229,11 +235,11 @@ test("a live thread refresh keeps the composer connected, focused and in Normal 
   run(`const lookup = document.getElementById;
     const composerNode = $("composer");
     let connected = true, movedOut = false;
-    $("threads").contains = (node) => node === composerNode;
+    $("annotations").contains = (node) => node === composerNode;
     document.body.append = (node) => {if (node === composerNode) movedOut = true;};
-    $("threads").replaceChildren = () => {connected = movedOut;};
+    $("annotations").replaceChildren = () => {connected = movedOut;};
     document.getElementById = (id) => !connected && id.startsWith("composer") ? null : lookup(id);
-    renderThreads();`);
+    renderAnnotations();`);
   assert.equal(input.value, "keep this draft");
   assert.deepEqual([input.selectionStart, input.selectionEnd], caret);
   assert.equal(run("mode"), "NORMAL");

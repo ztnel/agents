@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -89,7 +90,7 @@ class BrowserTest(unittest.TestCase):
         self.directory = Path(self.temp.name)
         self.doc = self.directory / "live.md"
         self.doc.write_text(SOURCE)
-        self.srv = server.serve(self.doc, self.directory / "threads.json", "test-token")
+        self.srv = server.serve(self.doc, self.directory / "annotations.json", "test-token")
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()
         self.addCleanup(self.srv.server_close)
         self.addCleanup(self.srv.shutdown)
@@ -119,7 +120,7 @@ class BrowserTest(unittest.TestCase):
             page.goto(f"{self.srv.origin}/#t=test-token")
             page.frame_locator(".u-widget iframe").locator("#position").wait_for()
             context.set_offline(True)
-            self.srv.session.post({"document": True, "content": "Poll again"}, "human")
+            self.srv.session.claim("poll-again")
             page.wait_for_selector("#error:not([hidden])")
             for command in (":w", ":wq"):
                 page.keyboard.type(command)
@@ -268,23 +269,6 @@ class BrowserTest(unittest.TestCase):
             "async () => await navigator.clipboard.readText() === 'café_name'")
         self.assertEqual(self.errors, [])
 
-    def test_status_dot_stays_right_anchored_as_text_changes_at_different_zooms(self):
-        for width in (1600, 800, 400):
-            self.page.set_viewport_size({"width": width, "height": 700})
-            for zoom in (1, 1.25, 2):
-                self.page.evaluate("(zoom) => document.body.style.zoom = zoom", zoom)
-                positions = []
-                for text in ("idle", "no agent connection", "a much longer active agent model identifier"):
-                    self.page.locator("#agent-text").evaluate("(el, text) => el.textContent = text", text)
-                    dot = self.page.locator("#agent-dot").bounding_box()
-                    label = self.page.locator("#agent-text").bounding_box()
-                    positions.append((dot["x"], dot["y"]))
-                    self.assertLessEqual(label["x"] + label["width"], dot["x"])
-                    self.assertLessEqual(dot["x"] + dot["width"], width)
-                for axis in (0, 1):
-                    self.assertLess(max(p[axis] for p in positions) - min(p[axis] for p in positions), 0.1)
-        self.assertEqual(self.errors, [])
-
     def test_terminal_type_badges_comment_decoration_zoom_and_quiet_disconnect(self):
         self.assertNotIn("/session-state/", self.page.locator("header").inner_text())
         self.assertEqual(self.page.locator(".claim-status[data-missing]").count(), 1)
@@ -294,19 +278,60 @@ class BrowserTest(unittest.TestCase):
         self.page.emulate_media(reduced_motion="reduce")
         self.assertEqual(self.page.evaluate(
             """() => getComputedStyle(document.querySelector('[data-layer="dm-cursor"] > div')).animationName"""), "none")
-        self.srv.session.post({"start": 3, "end": 3, "content": "Explain"}, "human")
-        self.page.locator(".u.has-thread").wait_for()
+        self.page.keyboard.type("jcExplain")
+        self.page.keyboard.press("Enter")
+        self.page.locator(".u.has-note").wait_for()
         self.assertEqual(self.page.locator(".u[data-count]").count(), 0)
         for width in (1600, 800, 400):
             self.page.set_viewport_size({"width": width, "height": 700})
-            self.assertTrue(self.page.locator("#agent-dot").is_visible())
             self.assertTrue(self.page.locator("#doc").is_visible())
             self.assertTrue(self.page.evaluate("document.body.scrollWidth <= innerWidth"))
         self.page.route("**/api/state?*", lambda route: route.abort())
-        self.srv.session.post({"document": True, "content": "Poll again"}, "human")
+        self.srv.session.claim("poll-again")
         self.page.wait_for_selector("#error:not([hidden])")
-        self.assertEqual(self.page.locator("#agent-dot").get_attribute("class"), "dot offline")
         self.assertLess(self.page.locator("#error").bounding_box()["height"], 110)
+        self.assertEqual(self.errors, [])
+
+    def test_annotations_and_clip_work_without_the_server_and_sync_when_it_returns(self):
+        stored = lambda: [a["note"] for a in self.srv.session.annotations]  # noqa: E731
+
+        def ex(command):
+            self.page.keyboard.type(f":{command}")
+            self.page.keyboard.press("Enter")
+
+        self.context.grant_permissions(["clipboard-read", "clipboard-write"])
+        self.context.set_offline(True)
+        self.srv.session.claim("poll-again")
+        self.page.wait_for_selector("#error:not([hidden])")
+        self.page.keyboard.type("jcWritten offline")
+        self.page.keyboard.press("Enter")
+        self.page.keyboard.press("Escape")
+        ex("clip")
+        self.page.wait_for_function("async () => (await navigator.clipboard.readText()).includes('Written offline')")
+        copied = self.page.evaluate("navigator.clipboard.readText()")
+        self.assertTrue(copied.startswith(f"## Presentation: {self.doc}\n\nI reviewed this document"))
+        self.assertRegex(copied, r'1\. `live\.md:3` ".+" - Written offline\n')
+        self.assertEqual(stored(), [])
+
+        self.context.set_offline(False)
+        self.page.wait_for_selector("#error", state="hidden")
+        deadline = time.monotonic() + 5
+        while not stored() and time.monotonic() < deadline:
+            self.page.wait_for_timeout(50)
+        self.assertEqual(stored(), ["Written offline"])
+
+        self.page.keyboard.type("i, then edited")
+        self.page.keyboard.press("Enter")
+        self.page.wait_for_function("() => document.querySelector('.note').textContent === 'Written offline, then edited'")
+        self.page.reload()
+        self.page.locator(".u.has-note").wait_for()
+        self.page.keyboard.type("jdd")
+        self.page.locator(".u.has-note").wait_for(state="detached")
+        self.page.keyboard.type("CWhole page")
+        self.page.keyboard.press("Enter")
+        ex("clear")
+        self.page.wait_for_timeout(300)
+        self.assertEqual(stored(), [])
         self.assertEqual(self.errors, [])
 
     def test_split_layout_toggles_without_reloading_widgets_and_toc_closes_with_escape(self):
@@ -503,7 +528,6 @@ class SceneCheckTest(unittest.TestCase):
             try:
                 self.assertTrue(opened["opened"])
                 self.assertFalse(opened["check"]["ok"])
-                self.assertEqual(opened["pending"], [])
             finally:
                 os.kill(opened["pid"], signal.SIGTERM)
 

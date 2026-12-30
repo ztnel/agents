@@ -15,7 +15,7 @@ SKILL_LINT = REPO_ROOT / "skills" / "skill-writer" / "lib" / "skill-lint.py"
 WORKFLOW = REPO_ROOT / ".github" / "workflows" / "ci.yml"
 PLUGIN_JSON = REPO_ROOT / "plugin.json"
 MCP_JSON = REPO_ROOT / ".mcp.json"
-FEEDBACK_SERVERS = [REPO_ROOT / "skills" / name / "lib" / "feedback_server.py" for name in ("tuicr", "presentation")]
+FEEDBACK_SERVERS = [REPO_ROOT / "skills" / "tuicr" / "lib" / "feedback_server.py"]
 
 # e2e fixtures and scenario solutions are the code under test, not the harness.
 SKIP_DIRS = {".git", "__pycache__", ".copilot-home", ".pytest_cache", "node_modules", "fixtures", "scenarios"}

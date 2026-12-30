@@ -1,10 +1,6 @@
 {
   "fixture": "strutils",
   "prompt": "I want to add a slugify() function to strutils: lowercase, ASCII-fold accents, collapse non-alphanumerics into single hyphens, strip leading/trailing hyphens. Let's go through the normal developer workflow.",
-  "presentation": {
-    "comment": "Direct. One addition to the brief: slugify should take a keyword-only `separator: str = \"-\"` parameter so callers can choose the joiner. Otherwise agreed; go ahead.",
-    "answer": "Yes, agreed."
-  },
   "tuicr": [
     {
       "comment": {

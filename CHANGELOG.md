@@ -4,16 +4,23 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+- `:clip` on the presentation page copies every annotation as a numbered list to paste to an agent, in the shape of tuicr's `:clip`. `:clear` starts the next round.
+- Annotating, `:clip` and printing work while the presentation server is offline; the page stores its changes when the server returns.
+
 ### Changed
+- Presentation comments are annotations: one note per anchor, edited with `i` and deleted with `dd`, with no threads or agent replies. Conversations saved by earlier versions no longer load.
 - `:w` opens the browser's print dialog, also when the server is offline.
 - Agent replies are posted exactly as written, without “Accepted”, “Declined” or “Queued” prefixes. An optional task still queues work.
 - Scene charts redraw fewer points, so heavy pages animate more smoothly.
 
 ### Fixed
+- An already credited presentation revision is no longer credited again to the next model that opens the document.
 - Printed figures and scenes keep the page's dark background instead of turning white.
 - `o` expands a clicked scene or widget without pressing `Esc` first.
 
 ### Removed
+- The `presentation-feedback` MCP server, `presentation.py wait`, `read`, `reply` and `ask`, and the agent status dot.
 - Saving Markdown beside the PDF, and the server-side PDF export.
 
 ## [0.7.0] - 2026-12-24

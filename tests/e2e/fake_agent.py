@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Deterministic stand-in for the developer agent, speaking the real feedback MCP protocol.
 
-Follows the developer contract with scripted content: agree a brief on the
-presentation page, apply each solution round, review it in tuicr, apply queued
-work, and on approval stage through the ledger, commit and push. It exercises
-the servers, launchers, ledger and commit tooling without a model.
+Follows the developer contract with scripted content after the brief is agreed:
+apply each solution round, review it in tuicr, apply queued work, and on
+approval stage through the ledger, commit and push. It exercises the feedback
+server, launchers, ledger and commit tooling without a model.
 """
 
 from __future__ import annotations
@@ -25,8 +25,7 @@ from mcp.client.stdio import stdio_client
 ROOT = Path(__file__).resolve().parents[2]
 SKILLS = ROOT / "skills"
 MODEL = "e2e-fake-agent"
-SERVERS = {"presentation": SKILLS / "presentation/lib/feedback_server.py",
-           "tuicr": SKILLS / "tuicr/lib/feedback_server.py"}
+SERVER = SKILLS / "tuicr/lib/feedback_server.py"
 
 
 def run(*argv: str | Path, cwd: Path) -> str:
@@ -37,8 +36,8 @@ def run(*argv: str | Path, cwd: Path) -> str:
 
 
 @asynccontextmanager
-async def server(name: str):
-    params = StdioServerParameters(command=sys.executable, args=[str(SERVERS[name])], env=dict(os.environ))
+async def server():
+    params = StdioServerParameters(command=sys.executable, args=[str(SERVER)], env=dict(os.environ))
     async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
         await session.initialize()
         yield session
@@ -51,7 +50,7 @@ async def call(session: ClientSession, tool: str, **arguments) -> dict:
     return result.structuredContent or json.loads(result.content[0].text)
 
 
-async def review(session: ClientSession, review_id: str, queue_work: bool) -> dict | None:
+async def review(session: ClientSession, review_id: str) -> dict | None:
     """Reply to every message until closure; return the closure."""
     while True:
         feedback = await call(session, "wait_for_feedback", review_id=review_id, author=MODEL, timeout_seconds=30)
@@ -65,10 +64,9 @@ async def review(session: ClientSession, review_id: str, queue_work: bool) -> di
             if event["kind"] == "message":
                 message = event["message"]
                 print(f"message: {message['content']!r}", flush=True)
-                extra = {"task": message["content"][:120]} if queue_work else {}
                 await call(session, "reply", review_id=review_id, message_id=message["id"],
                            message_version=message["version"], author=MODEL,
-                           content="Scripted response.", **extra)
+                           content="Scripted response.", task=message["content"][:120])
             elif event["kind"] == "closure":
                 closure = event.get("closure") or {}
         await call(session, "acknowledge_feedback", review_id=review_id, batch_id=batch["id"])
@@ -80,14 +78,7 @@ async def review(session: ClientSession, review_id: str, queue_work: bool) -> di
 async def main(args: argparse.Namespace) -> None:
     scenario_dir = Path(args.scenario).parent
     scenario = json.loads(Path(args.scenario).read_text())
-    repo, work = Path(args.repo), Path(args.work)
-
-    brief = work / "brief.md"
-    brief.write_text(f"# Design brief\n\n{scenario['prompt']}\n\nBuild path: Direct.\n")
-    run(sys.executable, SKILLS / "presentation/lib/presentation.py", "open", brief, "--model", MODEL, cwd=repo)
-    async with server("presentation") as session:
-        connected = await call(session, "connect_review", doc=str(brief))
-        await review(session, connected["review_id"], False)
+    repo = Path(args.repo)
 
     closure: dict | None = None
     for round_dir in scenario["fake"]["rounds"]:
@@ -99,9 +90,9 @@ async def main(args: argparse.Namespace) -> None:
         run(SKILLS / "_toolkit/lib/ledger.py", "author", "--repo", repo, "--model", MODEL, *changed, cwd=repo)
         run(SKILLS / "tmux/lib/tmux_pane.py", "open", "--cwd", repo, "--window", "review", "--env", "EDITOR",
             "--env", "VISUAL", "--expect", "tuicr", "--", SKILLS / "tuicr/lib/tuicr_up.py", repo, cwd=repo)
-        async with server("tuicr") as session:
+        async with server() as session:
             connected = await call(session, "connect_review", repo=str(repo))
-            closure = await review(session, connected["review_id"], True)
+            closure = await review(session, connected["review_id"])
         if closure.get("verdict") == "approved":
             break
     if not closure or closure.get("verdict") != "approved":
@@ -121,5 +112,4 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--scenario", required=True)
     parser.add_argument("--repo", required=True)
-    parser.add_argument("--work", required=True)
     asyncio.run(main(parser.parse_args()))
