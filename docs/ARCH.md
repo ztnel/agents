@@ -5,46 +5,49 @@ See the maintained [infrastructure megadrawing](INFRASTRUCTURE.md) for the curre
 ## Package layout
 
 One package serves every supported client. It follows
-[Agent Plugins 1.0.0](https://agent-plugins.org/specification) except where a
-simpler structure loads in every client (see [spec deviations](#spec-deviations)).
+[Agent Plugins 1.1.0](https://agent-plugins.org/specification).
 The manifest's `version` tracks plugin releases.
 
 | Path | Responsibility |
 | --- | --- |
 | `plugin.json` | Plugin manifest |
-| `.mcp.json` | GitHub MCP endpoint |
+| `mcp.json` | GitHub MCP endpoint |
 | `skills/<name>/SKILL.md` | Discoverable skill contract and activation description |
 | `skills/_lib/skillkit/` | Shared Python primitives for processes, paths and Git |
-| `agents/` | Custom agents that compose skills into workflows |
 | `tests/` | Regression harness and per-client discovery smoke tests (`tests/smoke/<client>.py`) |
 
 ### Spec deviations
 
-Each deviation was verified in GitHub Copilot CLI 1.0.108 and Grok Build 1.0.97 (internal version 2.0.6).
-
-| Deviation | Spec rule | Why |
-| --- | --- | --- |
-| No `$schema` in `plugin.json` or `.mcp.json` | Manifest declares the spec version | With `$schema`, Copilot switches to spec mode and ignores `.mcp.json` and root `agents/` |
-| `.mcp.json`, not `mcp.json` | MCP config lives in `mcp.json` | Grok ignores `mcp.json`; one file serves both clients |
-| GitHub server uses `http` | `streamable-http` | Both clients accept `http` |
-| Root `agents/` | Client components go under reverse-domain `extensions` | Both clients discover `agents/` by convention; Grok ignores `extensions` |
-| `headersHelper` on the GitHub server | Closed server schema | Grok needs a bearer token from `gh auth token --hostname github.com`, pinned so `GH_HOST` never sends another host's token; Copilot ignores the key and authenticates itself |
+None. Record any future deviation here with the rule it breaks and why.
 
 ## Design criteria
 
-**Supported clients are GitHub Copilot CLI and Grok Build.** Prefer the
-simplest structure both load over specification conformance; verify each
-deviation in both and record it under [spec deviations](#spec-deviations).
+**Copilot and Cursor are the supported clients.** Every skill must work in both;
+a failure in either blocks a release. Cursor does not meet this yet: see
+[#34](https://github.com/ztnel/agents/issues/34) (GitHub access),
+[#37](https://github.com/ztnel/agents/issues/37) (smoke test) and
+[#38](https://github.com/ztnel/agents/issues/38) (workflow validation). Until
+they close, these known gaps do not block a release.
 
-**Shared content is host-neutral.** Skills and agents describe capabilities
+Cursor's documentation calls this CLI "legacy". Keep client-specific files thin
+so a client can be replaced.
+
+Follow the specification wherever both clients load it. Verify any deviation in
+both, then record it under [spec deviations](#spec-deviations).
+
+**Shared content is host-neutral.** Skills describe capabilities
 (ask the human a structured question, run a sub-agent on a named model), never
 a client or its tool names. Client facts live only in package-root files,
 per-client smoke tests, CI and the user's own configuration.
 [`tests/test_host_neutral.py`](../tests/test_host_neutral.py) enforces this.
 
-**Skills own capabilities; agents own orchestration.** Each skill is standalone
-and must not depend on another skill's implementation. Custom agents compose
-skills and own cross-capability workflow policy.
+**Capability skills own capabilities; workflow skills own orchestration.** No
+skill depends on another skill's files or implementation. `developer` and
+`demystifier` are workflow skills: they invoke capability skills by name and own
+cross-capability policy. They replaced custom agents, which the specification
+does not define and Cursor runs only as sub-agents. The tradeoff: a skill's
+instructions can fade when a long conversation is compacted, so `developer`
+names itself in each handoff message and is invoked again afterwards.
 
 **Prefer executable processes to procedural prose.** Python scripts implement
 repeatable behavior; documentation explains intent, interfaces, and constraints.

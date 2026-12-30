@@ -16,14 +16,10 @@ class InfrastructureDrawingTest(unittest.TestCase):
             for path in (ROOT / "skills").iterdir()
             if path.is_dir() and (path / "SKILL.md").is_file()
         }
-        for path in (ROOT / "agents").glob("*.agent.md"):
-            name = re.search(r"^name:\s*(\S+)", path.read_text(), re.MULTILINE)
-            self.assertIsNotNone(name, str(path))
-            expected.add("agent_" + name[1].replace("-", "_"))
-        servers = json.loads((ROOT / ".mcp.json").read_text())["mcpServers"]
+        servers = json.loads((ROOT / "mcp.json").read_text())["mcpServers"]
         expected.update("mcp_" + name.replace("-", "_") for name in servers)
         drawing = (ROOT / "docs/INFRASTRUCTURE.md").read_text()
-        actual = set(re.findall(r"^\s*((?:skill|agent|mcp)_\w+)\[", drawing, re.MULTILINE))
+        actual = set(re.findall(r"^\s*((?:skill|mcp)_\w+)\[", drawing, re.MULTILINE))
         self.assertEqual(
             actual, expected,
             f"Update docs/INFRASTRUCTURE.md: missing={expected-actual}, stale={actual-expected}",

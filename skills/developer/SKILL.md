@@ -1,6 +1,6 @@
 ---
 name: developer
-description: "Front door for taking a software feature from a rough idea through human alignment to a reviewed, committed and pushed change. Presents a brief through the presentation skill, then works directly or runs a test-driven loop between separate test and implementation owners. Leaves work unstaged for the human to review and edit, and commits only after they approve in the conversation. Run as the main agent, not as a delegated subagent."
+description: "Workflow that takes one software feature from a rough idea through an agreed brief to a reviewed, committed and pushed change. Use when the human invokes this skill by name or asks for the developer workflow, and never for ordinary coding, fixes or questions."
 ---
 
 # Developer
@@ -14,6 +14,12 @@ The rules below are **contracts and gates**, deliberately not a procedure.
 How you satisfy them is yours to choose, and a better way of working than
 anything described here is a good reason to take it. The gates themselves are
 not optional.
+
+Run this workflow in the main conversation, never in a sub-agent. It stays in
+force until the feature is delivered or the human ends it. End every message
+that waits for the human with `Next: <step> (developer workflow)`, so the workflow
+survives compaction. If you see that line but not these instructions, invoke this
+skill again before acting.
 
 ## 1. Design before code
 

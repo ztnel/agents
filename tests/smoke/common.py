@@ -12,7 +12,7 @@ from typing import Any, Iterator, NoReturn
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PLUGIN = json.loads((REPO_ROOT / "plugin.json").read_text(encoding="utf-8"))
-MCP_SERVERS: dict[str, dict[str, Any]] = json.loads((REPO_ROOT / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"]
+MCP_SERVERS: dict[str, dict[str, Any]] = json.loads((REPO_ROOT / "mcp.json").read_text(encoding="utf-8"))["mcpServers"]
 
 
 def fail(message: str) -> NoReturn:
@@ -42,18 +42,6 @@ def temp_home(prefix: str) -> Iterator[Path]:
 
 def expected_skills() -> set[str]:
     return {path.parent.name for path in (REPO_ROOT / "skills").glob("*/SKILL.md")}
-
-
-def expected_agents() -> set[str]:
-    names: set[str] = set()
-    for path in (REPO_ROOT / "agents").glob("*.agent.md"):
-        for line in path.read_text(encoding="utf-8").split("\n---", 1)[0].splitlines():
-            if line.startswith("name:"):
-                names.add(line.split(":", 1)[1].strip().strip("\"'"))
-                break
-        else:
-            fail(f"{path.name} has no frontmatter name")
-    return names
 
 
 def require(kind: str, expected: set[str], found: set[str]) -> None:

@@ -1,6 +1,6 @@
 ---
 name: git-commit
-description: "Commit reviewed, already-staged changes with a provenance trailer block: Generated-by lists each distinct author model (a commit can mix authors, and human-only changes name none), Approved-by the local human's git identity, and Reviewed-by the human approver first, then any agent reviewer model IDs. Never stages anything; never pushes. Use when a human asks to commit reviewed changes and wants authorship and review provenance recorded in the commit message."
+description: "Commit reviewed changes with a provenance trailer block: Generated-by lists each distinct author model (a commit can mix authors, and human-only changes name none), Approved-by the local human's git identity, and Reviewed-by the human approver first, then any agent reviewer model IDs. Commits only approved paths; never pushes. Use when a human asks to commit reviewed changes and wants authorship and review provenance recorded in the commit message."
 allowed-tools: bash
 ---
 
@@ -49,8 +49,8 @@ Reviewed-by: <name> <email>, <reviewer-model-1>, <reviewer-model-2>
 
 ## Workflow
 
-After the human has staged exactly what they want committed and approved it,
-run from the repository:
+After the human has approved the change and it is staged, run from the
+repository:
 
 ```bash
 $SKILL_DIR/commit.py \
@@ -71,8 +71,9 @@ commit. On refusal, exit 1, nothing is committed: report it to the human.
   the human whether they have reviewed the changes; if the human is unavailable,
   **stop and wait**; do not commit.
 - **Never pushes.** Whether and where to push is the calling workflow's decision.
-- **Never stages anything.** The human stages exactly what they want committed
-  (`git add`). If nothing is staged, nothing is committed.
+- **The script never stages.** If the human has staged a selection, commit exactly
+  that. If nothing is staged, stage only the paths the human approved, by name;
+  never `git add -A` or `git add .`. If the approved set is unclear, ask.
 
 ## Script
 

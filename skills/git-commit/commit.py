@@ -43,7 +43,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         prog="commit.py",
         usage='commit.py --description "<one sentence>" --confirm-reviewed [options]',
         description=(
-            "Commits the changes the human has already staged, with a provenance trailer block.\n"
+            "Commits the already staged changes, with a provenance trailer block.\n"
             "Never stages anything itself and never pushes."
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
