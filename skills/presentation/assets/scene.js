@@ -604,7 +604,8 @@
       }
       svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
       svg.style.height = expanded ? "100%" : `${Math.round(H * k)}px`;
-      svg.style.width = flowing ? `${width}px` : "100%";
+      svg.style.width = "100%";
+      svg.style.minWidth = flowing ? `${Math.ceil(minimum * READABLE)}px` : "";
       draw(W, H);
     }
 
@@ -705,7 +706,8 @@
       extent = [W, H];
       svg.setAttribute("viewBox", `${box[0] - 24 - (w - W) / 2} ${box[1] - 22 - (h - H) / 2} ${w} ${h}`);
       svg.style.height = height > 60 ? "100%" : `${Math.round(H * k)}px`;
-      svg.style.width = fixed ? `${width}px` : "100%";
+      svg.style.width = "100%";
+      svg.style.minWidth = fixed ? `${Math.ceil(extent[0] * 0.56)}px` : "";
       paintFocus(); paint(0, true);
     }
 

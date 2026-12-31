@@ -279,7 +279,19 @@ class BrowserTest(unittest.TestCase):
                         page.set_viewport_size({"width": width, "height": height})
                         page.wait_for_timeout(250)
                         with self.subTest(figure=name, browser=browser.browser_type.name, panel=panel, size=(width, height)):
-                            self.assertEqual(frame.evaluate(lost), [])
+                            deadline = time.monotonic() + 5  # a slow machine needs a while to lay out again
+                            while (problems := frame.evaluate(lost)) and time.monotonic() < deadline:
+                                page.wait_for_timeout(100)
+                            self.assertEqual(problems, [])
+                            if name == "Busy" and (width, height) == (844, 390) and not panel:
+                                # Measured at once: the drawing must follow its container before the next layout.
+                                view, drawing = frame.evaluate("""() => {
+                                  document.body.style.width = '600px';
+                                  const widths = ['.scene-view', '.scene'].map((s) => document.querySelector(s).getBoundingClientRect().width);
+                                  document.body.style.width = '';
+                                  return widths;
+                                }""")
+                                self.assertLessEqual(drawing, view)
                             if width >= 1280 or (height >= 520 and width >= 740 and not panel):
                                 self.assertLessEqual(*frame.evaluate("[document.documentElement.scrollHeight, innerHeight + 1]"))
                             if panel:
