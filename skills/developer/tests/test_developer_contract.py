@@ -32,6 +32,26 @@ class DeliveryContractTest(unittest.TestCase):
         self.assertIn("Push to the branch's configured upstream", self.text)
         self.assertIn("without undoing the local commit", self.text)
 
+    def test_three_build_paths_state_their_cost(self) -> None:
+        offer = self.text.split("## 2.")[1].split("## 3.")[0]
+        for path, cost in (("Direct", "no independent check"),
+                           ("Developer as adversary", "roughly twice the cost of direct"),
+                           ("TDD loop", "roughly three times the cost of direct")):
+            bullet = offer.split(f"- **{path}**")[1].split(" - **")[0]
+            self.assertIn(cost, bullet)
+        self.assertIn("Offer all three", offer)
+
+    def test_developer_as_adversary_shares_the_loop_gates(self) -> None:
+        rules = self.text.split("## 3.")[1].split("## 4.")[0]
+        for rule in ("These rules govern both paths",
+                     "write the tests, observe RED, then hand the implementation to one generator",
+                     "Never edit an implementation file",
+                     "the generator's vendor must differ from yours",
+                     "See each new test fail on its own",
+                     "it implements until they pass",
+                     "compare checksums of the test files"):
+            self.assertIn(rule, rules)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

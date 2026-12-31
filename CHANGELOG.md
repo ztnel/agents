@@ -11,6 +11,7 @@ All notable changes to this project will be documented in this file.
 - The figure check warns about low-contrast text and crowded Mermaid diagrams.
 - Copilot installs from this repository's plugin marketplace: `copilot plugin marketplace add ztnel/agents`, then `copilot plugin install agents@ztnel`. Direct installs are deprecated.
 - The README covers install, update and uninstall for both clients.
+- `developer` offers a third build path, developer as adversary: it writes failing tests first and one generator sub-agent implements.
 - The README explains why Cursor needs its own GitHub MCP server for `github-issue`.
 - `tests/smoke/cursor.py` checks that Cursor loads every skill and MCP server, without a login or model calls.
 
