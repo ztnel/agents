@@ -37,9 +37,13 @@ git clone --branch <version> --depth 1 https://github.com/ztnel/agents.git
 agent --plugin-dir ./agents
 ```
 
-To load it in every session, copy the checkout to `~/.cursor/plugins/local/agents`; replace that folder to update and delete it to uninstall. Cursor skips symlinks to other folders, and loads both copies if you also pass `--plugin-dir`. The GitHub MCP server cannot authenticate in Cursor yet ([#34](https://github.com/ztnel/agents/issues/34)).
+To load it in every session, copy the checkout to `~/.cursor/plugins/local/agents`; replace that folder to update and delete it to uninstall. Cursor skips symlinks to other folders, and loads both copies if you also pass `--plugin-dir`.
 
 Both clients load the skills and `mcp.json`.
+
+### GitHub access in Cursor
+
+`github-issue` needs a GitHub MCP server. Copilot signs in to the plugin's own. Cursor cannot: its Login reports "Authentication URL unavailable", because GitHub requires a registered client ID. Use a GitHub server already set up in Cursor, such as one your organization provides, and check it under `/mcp`.
 
 ## Workflows
 

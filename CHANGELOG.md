@@ -9,6 +9,7 @@ All notable changes to this project will be documented in this file.
 - Figures can be annotated in fullscreen, including scenes and widgets. Fullscreen diagrams zoom (`+`, `-`, `0`), pan (scroll or drag) and select the nearest part with `h` `j` `k` `l`.
 - `presentation.py open` accepts a Mermaid `.mmd` file.
 - The figure check warns about low-contrast text and crowded Mermaid diagrams.
+- The README explains why Cursor needs its own GitHub MCP server for `github-issue`.
 
 ### Changed
 - `developer` and `demystifier` are skills instead of custom agents, so they run in the main conversation in both Copilot and Cursor. Start them with `/agents:developer` in Copilot or `/developer` in Cursor.
@@ -17,6 +18,9 @@ All notable changes to this project will be documented in this file.
 - `i` and `dd` act on the annotation of the selected diagram part, not the first one on its line.
 - Saving a document keeps its fullscreen figure open.
 - Copilot CLI and Cursor CLI are the supported clients. `docs/ARCH.md` lists Cursor's open gaps.
+
+### Fixed
+- `github-issue`: the duplicate search uses plain sentences and also checks open titles. Keyword searches with qualifiers returned nothing, so duplicates could be missed.
 
 ### Removed
 - The `agents/` directory. `copilot --agent agents:developer` no longer works.

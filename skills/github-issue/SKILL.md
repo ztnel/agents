@@ -19,7 +19,10 @@ Reuse `writer` only for concise prose, not for issue workflow policy.
    instructions before deciding the draft shape or metadata.
 3. **Duplicate search is mandatory.** Search open issues immediately before the
    first draft and again immediately before `issue_write`. Refuse publication if
-   an open duplicate matches.
+   an open duplicate matches. `search_issues` matches meaning: pass `owner`,
+   `repo` and a plain sentence describing the problem. Keywords combined with
+   qualifiers such as `is:open` can return nothing without an error, so an empty
+   result proves nothing; also check the open titles with `list_issues`.
 4. **Draft adaptively.** Use an H1 title, then the shortest body that still fits
    the evidence. Sections are adaptive, not fixed: include only what the report
    needs, but cover observed behavior, expected behavior, reproduction,
