@@ -15,31 +15,48 @@ The package follows [Agent Plugins 1.1.0](https://agent-plugins.org/specificatio
 
 ## Install
 
-The commands below assume the repository has been published as `ztnel/agents`. Replace `<version>` with a release tag such as `v0.2.0`.
+Both clients load the skills and `mcp.json`. `<version>` is a [release tag](https://github.com/ztnel/agents/releases) such as `v0.8.0`.
 
-Copilot CLI can install the repository as a plugin:
+| | Copilot CLI | Cursor CLI |
+| --- | --- | --- |
+| Source | This repository's plugin marketplace, pinned to the latest release | A clone of a release tag |
+| Installed version | `copilot plugin list` | `git -C ~/.cursor/plugins/local/agents describe --tags` |
 
-```console
-copilot plugin install ztnel/agents
-```
-
-The installer does not expose a tag option. To load an exact release without installing it globally, check out the tag and pass the plugin root:
-
-```console
-git clone --branch <version> --depth 1 https://github.com/ztnel/agents.git
-copilot --plugin-dir ./agents
-```
-
-Cursor CLI loads a checkout of the tag for one session:
+### Copilot CLI
 
 ```console
-git clone --branch <version> --depth 1 https://github.com/ztnel/agents.git
-agent --plugin-dir ./agents
+copilot plugin marketplace add ztnel/agents
+copilot plugin install agents@ztnel
 ```
 
-To load it in every session, copy the checkout to `~/.cursor/plugins/local/agents`; replace that folder to update and delete it to uninstall. Cursor skips symlinks to other folders, and loads both copies if you also pass `--plugin-dir`.
+| To | Run |
+| --- | --- |
+| Update | `copilot plugin marketplace update ztnel`, then `copilot plugin update agents@ztnel` |
+| Uninstall | `copilot plugin uninstall agents@ztnel` |
 
-Both clients load the skills and `mcp.json`.
+If you installed with `copilot plugin install ztnel/agents`, run `copilot plugin uninstall agents` **before** installing from the marketplace. Otherwise both copies stay installed.
+
+### Cursor CLI
+
+```console
+git clone --branch <version> --depth 1 https://github.com/ztnel/agents.git ~/.cursor/plugins/local/agents
+```
+
+If that folder already holds a manual copy, delete it first. Do not use a symlink: Cursor skips links to other folders.
+
+| To | Run |
+| --- | --- |
+| Update | `git -C ~/.cursor/plugins/local/agents fetch --depth 1 origin tag <version>`, then `git -C ~/.cursor/plugins/local/agents checkout <version>` |
+| Uninstall | `rm -rf ~/.cursor/plugins/local/agents` |
+
+### Try a checkout for one session
+
+```console
+copilot --plugin-dir <checkout>
+agent --plugin-dir <checkout>
+```
+
+Cursor loads both copies if the plugin is also installed.
 
 ### GitHub access in Cursor
 
