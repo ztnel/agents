@@ -46,7 +46,7 @@
     if (data.type === "layout") {
       expanded = !!data.expanded;
       document.body.classList.toggle("fullscreen", expanded);
-      redrawPlots();
+      fit(true);
       requestAnimationFrame(size);
       return;
     }
@@ -86,7 +86,37 @@
       else if (svg.childElementCount === parts) window.dm.plot(host, options); // keep plots the author annotated
     }
   }
-  addEventListener("resize", () => { if (expanded) redrawPlots(); });
+  addEventListener("resize", () => { if (expanded) fit(true); });
+
+  // Shrinks fullscreen controls that do not fit: tighter first, then smaller. If that is not enough the
+  // figure flows. Later text changes only shrink further, so nothing flickers.
+  const flowing = () => document.body.classList.contains("flow");
+  function fit(fresh) {
+    const boxes = [...document.querySelectorAll("body > .controls, body > .stage:not(.scene-stage)")];
+    const over = (box) => box.scrollHeight > box.clientHeight + 1 || box.scrollWidth > box.clientWidth + 1;
+    if (fresh) {
+      document.body.classList.remove("compact", "flow");
+      boxes.forEach((box) => { box.style.zoom = ""; });
+    }
+    if (expanded && !flowing()) {
+      if (boxes.some((box) => box.matches(".controls") && over(box))) document.body.classList.add("compact");
+      for (const box of boxes) {
+        for (let zoom = Number(box.style.zoom) || 1; zoom > 0.7 && over(box);) box.style.zoom = zoom = +(zoom - 0.05).toFixed(2);
+      }
+      if (fresh && boxes.some(over)) return flow();
+    }
+    redrawPlots();
+  }
+  // One readable column that scrolls as a whole, for a window too small to show everything at once.
+  function flow() {
+    document.body.classList.add("compact", "flow");
+    document.querySelectorAll("body > .controls, body > .stage").forEach((box) => { box.style.zoom = ""; });
+    redrawPlots();
+  }
+  addEventListener("DOMContentLoaded", () => {
+    const watch = new MutationObserver(() => { if (expanded) fit(false); });
+    document.querySelectorAll("body > .controls").forEach((box) => watch.observe(box, { childList: true, subtree: true, characterData: true }));
+  });
 
   function ticks(lo, hi, count = 5) {
     const raw = (hi - lo) / count;
@@ -100,6 +130,8 @@
   const fmt = (v) => (Math.abs(v) >= 1e4 || (v && Math.abs(v) < 1e-3) ? v.toExponential(1) : String(+v.toPrecision(4)));
 
   window.dm = {
+    fullscreen: { refit: () => fit(true), flow }, // for scene.js
+
     // Merge extra values (beyond named controls) into the state reported with comments.
     state(values) { custom = { ...custom, ...values }; report(); },
 
@@ -111,7 +143,7 @@
       const { x: [x0, x1], series, samples = 400 } = options;
       let { width = 640, height = 260 } = options;
       // Fullscreen plots fill their host at natural text size instead of scaling a fixed-ratio picture.
-      if (expanded && host.parentElement?.matches("body > .stage") && host.clientWidth > 200 && host.clientHeight > 120) {
+      if (expanded && !flowing() && host.parentElement?.matches("body > .stage") && host.clientWidth > 200 && host.clientHeight > 120) {
         width = host.clientWidth;
         height = host.clientHeight;
       }

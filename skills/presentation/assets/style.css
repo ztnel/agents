@@ -67,7 +67,16 @@ main { display: flex; flex: 1; min-height: 0; position: relative; --panel-w: min
 #doc figure.expanded-diagram.cursor { outline-offset: -2px; }
 body.figure-open > header { display: none; }
 body.figure-open #marks { z-index: 4; }
-@media (min-width: 900px) { body.panel-open #doc figure.expanded-diagram { right: calc(var(--panel-w) + 24px); } }
+@media (max-width: 600px), (max-height: 600px) { #doc figure.expanded-diagram:has(> iframe) { padding: 8px; gap: 6px; } }
+/* The panel docks beside the figure, or below it on a narrow portrait screen, instead of covering it. */
+@media (min-width: 900px), (orientation: landscape) {
+  body.figure-open main { --panel-w: min(420px, 42vw); }
+  body.panel-open #doc figure.expanded-diagram { right: calc(var(--panel-w) + 24px); }
+}
+@media (max-width: 899px) and (orientation: portrait) {
+  body.panel-open #doc figure.expanded-diagram { bottom: calc(var(--status-h, 32px) + 38dvh); }
+  body.figure-open.panel-open #panel { top: auto; left: 6px; right: 6px; bottom: 6px; width: auto; height: calc(38dvh - 12px); }
+}
 #doc figure.expanded-diagram:has(> svg) { overflow: hidden; touch-action: none; padding-bottom: 0; gap: 0; }
 #doc figure.expanded-diagram > svg { transform-origin: 0 0; max-width: none !important; }
 #doc figure.expanded-diagram > svg,

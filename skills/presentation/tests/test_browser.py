@@ -219,6 +219,86 @@ class BrowserTest(unittest.TestCase):
             context.close()
         self.assertEqual(self.errors, [])
 
+    def test_fullscreen_fits_every_figure_with_and_without_the_panel(self):
+        params = ",".join(f'p{i}: {{ label: "Parameter {i}", min: 0, max: 9, value: 5 }}' for i in range(10))
+        charts = ",".join(f'{{ title: "Chart {i}", series: {{ A: s => s.p{i} }} }}' for i in range(4))
+        busy = f"""{{ title: "Busy", params: {{ {params} }}, charts: [{charts}],
+          parts: {{ a: {{ kind: "pump", temp: 30 }}, b: {{ kind: "tank" }}, c: {{ kind: "chip" }}, d: {{ kind: "fan" }} }},
+          links: [{{ from: "a", to: "b" }}, {{ from: "b", to: "c" }}, {{ from: "c", to: "d" }}, {{ from: "d", to: "a" }}],
+          steps: [{{ title: "A step", text: "{'Words that need room in the sidebar. ' * 5}" }}] }}"""
+        single = """{ title: "One chart", charts: [{ title: "Time", series: { T: s => s.t } }],
+          parts: { a: { kind: "pump" }, b: { kind: "tank" } }, links: [{ from: "a", to: "b" }] }"""
+        bare = """```widget No stage
+<div id="plot"></div><svg viewBox="0 0 640 400"><rect class="box" width="640" height="400"/></svg>
+<div class="controls"><label class="control">Gain <input name="gain" type="range"></label></div>
+<script>dm.plot("#plot", { x: [0, 9], series: [{ f: Math.sin }] });</script>
+```"""
+        lost = """() => {
+          const drawings = 'body > svg, #plot svg, .scene, .scene-plot svg';
+          const problems = [...document.querySelectorAll(`${drawings}, .scene-key, .scene-story, button, input`)].flatMap((node) => {
+            const box = node.getBoundingClientRect(), name = node.getAttribute('class') || node.name || node.tagName;
+            if (node.matches(drawings) && (box.width < 60 || box.height < 30)) return [`${name} is ${box.width}x${box.height}`];
+            for (let up = node.parentElement; up; up = up.parentElement) {
+              const clip = up === document.documentElement ? new DOMRect(-scrollX, -scrollY, innerWidth, document.body.matches('.flow') ? up.scrollHeight : innerHeight)
+                : getComputedStyle(up).overflow === 'visible' ? null : up.getBoundingClientRect();
+              if (clip && (box.top < clip.top - 1 || box.left < clip.left - 1 || box.bottom > clip.bottom + 1 || box.right > clip.right + 1))
+                return [`${name} is cut off by ${up.className || up.tagName}`];
+            }
+            return [];
+          });
+          const cards = [...document.querySelectorAll('.s-card')].map((node) => node.getBoundingClientRect());
+          cards.forEach((a, i) => cards.slice(i + 1).forEach((b) => {
+            if (a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom) problems.push('parts overlap');
+          }));
+          for (const text of document.querySelectorAll('.scene text, .scene-plot text')) {
+            const m = text.getScreenCTM(), px = parseFloat(getComputedStyle(text).fontSize) * Math.hypot(m.a, m.b);
+            if (text.textContent.trim() && px < 7.9) problems.push(`${text.textContent} is ${px.toFixed(1)}px`);
+          }
+          return problems;
+        }"""
+        stages = ",".join(f'p{i}: {{ kind: "pump", label: "Stage {i}", sub: "a note" }}' for i in range(6))
+        joins = ",".join(f'{{ from: "p{i}", to: "p{i + 1}" }}' for i in range(5))
+        row = f'{{ title: "Long row", layout: "row", parts: {{ {stages} }}, links: [{joins}] }}'
+        sizes = [(390, 640), (844, 390), (740, 520), (768, 1024), (1024, 600), (1280, 720), (2560, 1440)]
+        for name, source in {"Busy": scene(busy, "Busy"), "One chart": scene(single, "One chart"), "Long row": scene(row, "Long row"), "No stage": bare}.items():
+            self.doc.write_text(f"# {name}\n\n{source}\n")
+            for browser in (self.browser, self.webkit):
+                context = browser.new_context(viewport={"width": 1200, "height": 900})
+                self.addCleanup(context.close)
+                page = context.new_page()
+                page.goto(f"{self.srv.origin}/#t=test-token")
+                page.locator("figcaption", has_text=name).click()
+                page.keyboard.press("o")
+                page.frame_locator("iframe").locator("body.fullscreen").wait_for()
+                frame = page.query_selector("iframe").content_frame()
+                for panel in (False, True):
+                    if panel:
+                        page.keyboard.press("c")
+                        page.locator("#composer-input").wait_for()
+                    for width, height in sizes:
+                        page.set_viewport_size({"width": width, "height": height})
+                        page.wait_for_timeout(250)
+                        with self.subTest(figure=name, browser=browser.browser_type.name, panel=panel, size=(width, height)):
+                            deadline = time.monotonic() + 5  # a slow machine needs a while to lay out again
+                            while (problems := frame.evaluate(lost)) and time.monotonic() < deadline:
+                                page.wait_for_timeout(100)
+                            self.assertEqual(problems, [])
+                            if name == "Busy" and (width, height) == (844, 390) and not panel:
+                                # Measured at once: the drawing must follow its container before the next layout.
+                                view, drawing = frame.evaluate("""() => {
+                                  document.body.style.width = '600px';
+                                  const widths = ['.scene-view', '.scene'].map((s) => document.querySelector(s).getBoundingClientRect().width);
+                                  document.body.style.width = '';
+                                  return widths;
+                                }""")
+                                self.assertLessEqual(drawing, view)
+                            if width >= 1280 or (height >= 520 and width >= 740 and not panel):
+                                self.assertLessEqual(*frame.evaluate("[document.documentElement.scrollHeight, innerHeight + 1]"))
+                            if panel:
+                                figure, notes = page.locator(".expanded-diagram").bounding_box(), page.locator("#panel").bounding_box()
+                                self.assertTrue(figure["x"] + figure["width"] <= notes["x"] or figure["y"] + figure["height"] <= notes["y"])
+                context.close()
+
     def test_revision_keeps_the_figure_fullscreen(self):
         self.page.locator(".u-diagram").click()
         self.page.keyboard.press("o")
@@ -537,8 +617,8 @@ FLOW = """{
 }"""
 
 
-def scene(spec):
-    return f"```scene Example\n{spec}\n```"
+def scene(spec, caption="Example"):
+    return f"```scene {caption}\n{spec}\n```"
 
 
 @unittest.skipUnless(importlib.util.find_spec("playwright"), "run this test with uv run --script")

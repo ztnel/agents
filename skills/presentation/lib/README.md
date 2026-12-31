@@ -83,8 +83,10 @@ They exercise native printing, offline behavior, clipboard yanks, claim badges,
 controls, fixed status placement, cursor motion preferences and disconnection.
 Diagrams and widgets expand in place with `o` when selected.
 The figure covers the document but not the annotation panel or status line, so it can
-be annotated there. Escape restores the inline view; iframe controls and animation state survive.
-Widgets receive the layout change through `body.fullscreen`.
+be annotated there. The panel sits beside it, or below it in a narrow portrait window. Escape restores the inline view; iframe controls and animation state survive.
+Widgets receive the layout change through `body.fullscreen`. `widget.js` shrinks controls
+that overflow and `scene.js` picks the most readable chart arrangement for the window. When
+neither keeps text readable, `body.flow` restores the inline layout and scrolls the figure as one page.
 
 Profile six chart scenes against a Git revision with
 `uv run --script skills/presentation/tests/benchmark_charts.py --baseline-ref HEAD`.

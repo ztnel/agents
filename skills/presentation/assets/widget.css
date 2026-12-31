@@ -30,20 +30,32 @@ select, input[type="number"], input[type="text"] { font: inherit; font-size: 13p
 .dm-plot .tick { fill: var(--muted); font-size: 11px; }
 .stage { position: relative; padding: 16px; border: 1px solid var(--border); border-radius: 12px; background: linear-gradient(145deg, var(--panel), var(--bg)); overflow: hidden; }
 .stage + .controls { margin-top: 12px; }
-body.fullscreen { height: 100dvh; display: flex; flex-direction: column; gap: 12px; overflow: auto; }
-body.fullscreen > .stage { flex: 1 1 0; min-height: 120px; display: flex; flex-direction: column; gap: 8px; overflow: auto; }
-body.fullscreen > .stage > :is(svg, canvas),
-body.fullscreen > .stage > :has(> svg) { flex: 1 1 0; min-height: 80px; width: 100%; }
-body.fullscreen > .stage > :is(svg, canvas) { height: 0; object-fit: contain; }
-body.fullscreen > .stage > :has(> svg) > svg { width: 100%; height: 100%; }
-body.fullscreen > .stage > :not(svg):not(canvas):not(:has(> svg)) { flex-shrink: 0; }
-body.fullscreen > .controls { flex-shrink: 0; margin: 0; max-height: 45dvh; overflow: auto; }
+body.fullscreen:not(.flow) { height: 100dvh; display: flex; flex-direction: column; gap: 12px; overflow: auto; }
+body.fullscreen:not(.flow) > .stage { flex: 1 1 0; min-height: 120px; display: flex; flex-direction: column; gap: 8px; overflow: auto; }
+/* A widget without a .stage lays its drawings out straight in the body. */
+body.fullscreen:not(.flow) > .stage > :is(svg, canvas, :has(> svg)),
+body.fullscreen:not(.flow):not(:has(> .stage)) > :is(svg, canvas, :has(> svg)):not(.controls) { flex: 1 1 0; min-height: 40px; width: 100%; }
+body.fullscreen:not(.flow) > .stage > :is(svg, canvas),
+body.fullscreen:not(.flow):not(:has(> .stage)) > :is(svg, canvas) { height: 0; object-fit: contain; }
+body.fullscreen:not(.flow) > .stage > :has(> svg) > svg,
+body.fullscreen:not(.flow):not(:has(> .stage)) > :has(> svg):not(.controls) > svg { width: 100%; height: 100%; }
+body.fullscreen:not(.flow) > .stage > :not(svg):not(canvas):not(:has(> svg)) { flex-shrink: 0; }
+body.fullscreen:not(.flow) > .controls { flex-shrink: 0; margin: 0; max-height: 45dvh; overflow: auto; }
 /* Explanatory prose stays inline; fullscreen gives its space to the visual. */
 body.fullscreen > .stage > p { display: none; }
-@media (min-width: 760px) {
-  body.fullscreen:has(> .stage):has(> .controls) { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr) clamp(220px, 23vw, 320px); grid-auto-flow: dense; }
-  body.fullscreen:has(> .controls) > .stage { grid-column: 1; min-height: 0; padding: 12px; }
-  body.fullscreen:has(> .stage) > .controls { grid-column: 2; grid-template-columns: minmax(0, 1fr); align-content: start; max-height: none; }
+/* .flow: the figure cannot fit at a readable size, so it keeps the inline layout, packed tighter, and scrolls as one page. */
+body.flow > .stage + .controls { margin: 8px 0 0; padding: 10px; gap: 8px 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr)); }
+/* widget.js adds .compact when the controls do not fit, then zooms them if that is not enough. */
+body.fullscreen:not(.flow).compact > .controls { gap: 8px 16px; padding: 10px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr)); max-height: 58dvh; }
+.compact > .controls .control { gap: 2px 8px; }
+.compact > .controls label { font-size: 12px; }
+.compact > .controls > :is(.control-group, :has(.scene-segments)) { grid-column: 1 / -1; }
+@media (min-width: 760px), (min-width: 480px) and (min-aspect-ratio: 5/4) {
+  body.fullscreen:not(.flow):has(> .stage):has(> .controls) { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr) clamp(220px, 23vw, 320px); grid-auto-flow: dense; }
+  body.fullscreen:not(.flow):has(> .controls) > .stage { grid-column: 1; min-height: 0; padding: 12px; }
+  body.fullscreen:not(.flow):has(> .stage) > .controls { grid-column: 2; grid-template-columns: minmax(0, 1fr); align-content: start; max-height: none; }
+  body.fullscreen:not(.flow).compact:has(> .stage):has(> .controls) { grid-template-columns: minmax(0, 1fr) clamp(240px, 34vw, 460px); }
+  body.fullscreen:not(.flow).compact:has(> .stage) > .controls { grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr)); }
 }
 svg .box { fill: var(--raised); stroke: var(--border); stroke-width: 1.5; rx: 8; }
 svg .box.accent { fill: #0c2d3a; stroke: var(--cyan); }
@@ -103,7 +115,7 @@ svg .arrow { fill: var(--muted); }
 .scene-view[hidden] + .scene-charts { border-top: 0; }
 .scene-view[hidden] + .scene-charts .scene-plot { height: 220px; }
 .scene-plot { height: 150px; min-height: 0; cursor: crosshair; }
-.scene-plot svg { width: 100%; height: 100%; }
+.scene-plot svg { width: 100%; height: 100%; overflow: visible; }
 .s-grid { stroke: #262e38; }
 .s-cursor { stroke: #7d8894; stroke-dasharray: 3 4; }
 .s-limit { stroke: var(--red); stroke-dasharray: 6 4; opacity: .8; }
@@ -126,13 +138,28 @@ svg .arrow { fill: var(--muted); }
 .controls > .scene-story { grid-column: 1 / -1; flex-direction: column; gap: 10px; padding: 0 0 14px; border: 0; border-bottom: 1px solid var(--border); background: none; }
 .controls > .scene-story .scene-story-text { font-size: 15px; min-height: 9em; }
 .controls > .scene-story strong { margin-bottom: 6px; font-size: 16px; }
+body.compact > .controls > .scene-story { gap: 6px; padding-bottom: 8px; }
+body.compact > .controls > .scene-story .scene-story-text { min-height: 0; font-size: 13px; line-height: 1.4; }
+body.compact > .controls > .scene-story strong { margin-bottom: 2px; font-size: 14px; }
 .scene-errors { margin: 0 0 12px; padding: 12px 14px; border: 1px solid var(--red); border-radius: 8px; background: #2a1215; font-size: 12.5px; }
 .scene-errors div { margin-top: 6px; color: #e8c4c4; }
 .scene-errors code { color: #ff938c; }
-body.fullscreen > .scene-stage { padding: 0 !important; gap: 0; overflow: hidden; }
-body.fullscreen > .scene-stage > .scene-view { flex: 2.4 1 0; min-height: 0; }
-body.fullscreen > .scene-stage > .scene-charts { flex: 1 1 0; min-height: 130px; }
-body.fullscreen .scene-plot { flex: 1; height: auto; }
+body.fullscreen:not(.flow) > .scene-stage { padding: 0 !important; gap: 0; }
+body.flow .scene-view { overflow-x: auto; }
+body.flow .scene-charts { grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); }
+body.flow .scene-chart { padding: 6px 8px 4px; }
+body.flow .scene-chart:not(.scene-ladder) .scene-plot { height: 88px; }
+/* scene.js sets --charts, the share of the stage the charts take, and .beside. */
+body.fullscreen:not(.flow) > .scene-stage > .scene-view { flex: 1 1 0; width: auto; min-width: 0; min-height: 80px; display: flex; flex-direction: column; }
+body.fullscreen:not(.flow) > .scene-stage > .scene-view[hidden] { display: none; }
+body.fullscreen:not(.flow) .scene-view > .scene { flex: 1 1 0; min-height: 0; }
+body.fullscreen:not(.flow) .scene-key { position: static; flex-shrink: 0; padding: 0 12px 4px; }
+body.fullscreen:not(.flow) > .scene-stage > .scene-charts { flex: 0 0 var(--charts, 100%); grid-auto-rows: minmax(min-content, 1fr); }
+body.fullscreen:not(.flow) > .scene-stage.beside { flex-direction: row; }
+body.fullscreen:not(.flow) > .scene-stage.beside > .scene-charts { border-top: 0; border-left: 1px solid var(--border); }
+body.fullscreen:not(.flow) .scene-chart { min-height: 68px; padding-block: 6px 4px; }
+body.fullscreen:not(.flow) .scene-chart .scene-plot { flex: 1 1 0; height: 0; }
+body.fullscreen:not(.flow) .scene-ladder .scene-plot { min-height: calc(48px + (var(--lanes) - 1) * 22px); }
 @media (prefers-reduced-motion: reduce) { .s-part.alert .s-ring { animation: none; } .s-part, .s-link, .s-tag { transition: none; } }
 /* messages: capsules on the stage, the same events on a time ladder below */
 .s-courier { pointer-events: none; }
@@ -140,14 +167,12 @@ body.fullscreen .scene-plot { flex: 1; height: auto; }
 .scene .s-courier text { font-size: 11px; font-weight: 600; fill: var(--a); }
 .scene-ladder { grid-column: 1 / -1; }
 .scene-ladder .scene-plot, .scene-view[hidden] + .scene-charts .scene-ladder .scene-plot { height: calc(48px + (var(--lanes) - 1) * 84px); cursor: default; }
-body.fullscreen .scene-ladder .scene-plot { height: auto; }
 .s-lane { stroke: #3a4552; stroke-width: 1.5; }
 .s-window { fill: #39c5cf12; stroke: #39c5cf33; }
 .s-now { stroke: var(--fg); stroke-width: 1.2; opacity: .75; }
 .scene-ladder .scene-plot .s-series { fill: var(--fg); }
 .scene-ladder .scene-plot .s-note { font-size: 11px; paint-order: stroke; stroke: #10151c; stroke-width: 5px; stroke-linejoin: round; }
 .scene-chart.wide { grid-column: 1 / -1; }
-body.fullscreen > .scene-stage > .scene-charts.timeline { flex: 2 1 0; grid-auto-rows: minmax(0, 1fr); }
 
 .c-ink { fill: none; stroke: var(--a); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .c-paper { fill: #11161d; }
