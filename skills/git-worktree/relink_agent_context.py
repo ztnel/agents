@@ -39,7 +39,8 @@ For each processed worktree, the main worktree's .agents/ and every AGENTS.md
 to the main worktree. A regular file/dir whose content DIFFERS from the
 canonical version is backed up to <path>.pre-symlink.bak before being replaced,
 so local drift is never silently destroyed. Items already identical or already
-correct symlinks are converted/skipped cleanly.""")
+correct symlinks are converted/skipped cleanly. Paths tracked by Git are never
+replaced.""")
 
 
 def parse_porcelain(root: Path) -> tuple[Path | None, list[tuple[Path, str]]]:
@@ -153,6 +154,24 @@ def relative_target(destination: Path, canonical: Path) -> str:
     return os.path.relpath(str(canonical), start=str(destination.parent))
 
 
+def is_tracked(path: Path) -> bool:
+    """Report whether Git tracks a path or anything beneath it.
+
+    Args:
+        path: Context path in a worktree or one of its submodules.
+
+    Returns:
+        True if the path belongs to the checked-out branch.
+
+    Raises:
+        SkillError: If Git cannot answer.
+    """
+    result = git(path.parent, "ls-files", "--", path.name)
+    if not result.ok:
+        raise SkillError(f"git ls-files failed for {path}", code=result.returncode or 1)
+    return bool(result.stdout.strip())
+
+
 def relink_one(destination: Path, canonical: Path, apply: bool) -> None:
     """Report or replace one copied context path with a relative symlink.
 
@@ -167,6 +186,9 @@ def relink_one(destination: Path, canonical: Path, apply: bool) -> None:
     Side Effects:
         With ``apply=True``, may back up and replace ``destination``.
     """
+    if is_tracked(destination):
+        print(f"    skip (tracked by Git): {destination}")
+        return
     wanted = relative_target(destination, canonical)
     if destination.is_symlink():
         actual = os.readlink(destination)
