@@ -15,7 +15,7 @@ The package follows [Agent Plugins 1.1.0](https://agent-plugins.org/specificatio
 
 ## Install
 
-Both clients load the skills and `mcp.json`. `<version>` is a [release tag](https://github.com/ztnel/agents/releases) such as `v0.8.0`.
+Both clients load the skills and `mcp.json`. `<version>` is a [release tag](https://github.com/ztnel/agents/releases) such as `v0.9.0`.
 
 | | Copilot CLI | Cursor CLI |
 | --- | --- | --- |

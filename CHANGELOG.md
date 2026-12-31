@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## [Unreleased]
+## [0.9.0] - 2026-12-30
 
 ### Added
 - Mermaid diagrams are annotated part by part: click or select any node, edge, label or message, inline or fullscreen, and press `c`. `:clip` names the part by its id. This replaces the separate mmdr viewer.
