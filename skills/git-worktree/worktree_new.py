@@ -38,7 +38,8 @@ def usage() -> None:
 Creates a worktree at ~/.worktrees/<repo>/<branch>, fetches origin, and
 initialises submodules if .gitmodules is present. The gitignored local agent
 context (.agents/ and every AGENTS.md) is symlinked back to the main worktree
-by default so it has a single source of truth.""")
+by default so it has a single source of truth. Context tracked by Git is left
+as checked out.""")
 
 
 def git_or_raise(root: Path, *args: str) -> str:
@@ -137,6 +138,21 @@ def staged_worktree_path(root: Path, branch: str, home: Path | None = None) -> P
     return (home or Path.home()) / ".worktrees" / root.name / Path(*parts)
 
 
+def checked_out(destination: Path) -> bool:
+    """Report context that Git already checked out in a fresh worktree.
+
+    Args:
+        destination: Path that would receive a link or copy.
+
+    Returns:
+        True if the path exists, so the branch's own version must be kept.
+    """
+    if not os.path.lexists(destination):
+        return False
+    info(f"Keeping {destination}: tracked by Git")
+    return True
+
+
 def copy_agent_context(main: Path, target: Path) -> None:
     """Copy local agent context into a fresh worktree.
 
@@ -152,11 +168,11 @@ def copy_agent_context(main: Path, target: Path) -> None:
     """
     info("Copying local agent context (.agents, AGENTS.md)")
     canonical_agents = main / ".agents"
-    if canonical_agents.is_dir():
-        shutil.copytree(canonical_agents, target / ".agents", dirs_exist_ok=True, symlinks=True)
+    if canonical_agents.is_dir() and not checked_out(target / ".agents"):
+        shutil.copytree(canonical_agents, target / ".agents", symlinks=True)
     for relative in agent_files(main):
         destination = target / relative
-        if destination.parent.is_dir():
+        if destination.parent.is_dir() and not checked_out(destination):
             shutil.copy2(main / relative, destination, follow_symlinks=False)
 
 
@@ -176,11 +192,11 @@ def link_agent_context(main: Path, target: Path) -> None:
     info(f"Symlinking local agent context to main worktree ({main})")
     canonical_agents = main / ".agents"
     destination_agents = target / ".agents"
-    if canonical_agents.is_dir():
+    if canonical_agents.is_dir() and not checked_out(destination_agents):
         os.symlink(relative_target(destination_agents, canonical_agents), destination_agents)
     for relative in agent_files(main):
         destination = target / relative
-        if destination.parent.is_dir():
+        if destination.parent.is_dir() and not checked_out(destination):
             os.symlink(relative_target(destination, main / relative), destination)
 
 

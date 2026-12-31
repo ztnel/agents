@@ -21,6 +21,7 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 - `github-issue`: the duplicate search uses plain sentences and also checks open titles. Keyword searches with qualifiers returned nothing, so duplicates could be missed.
+- `git-worktree` no longer fails when `AGENTS.md` is tracked by Git, and never replaces tracked files.
 
 ### Removed
 - The `agents/` directory. `copilot --agent agents:developer` no longer works.

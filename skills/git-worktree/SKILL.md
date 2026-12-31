@@ -57,8 +57,8 @@ Behaviour:
    worktree so it has a single source of truth: the whole `.agents/` directory
    (skills) becomes one symlink, and every `AGENTS.md` file becomes an
    individual **relative** symlink back to the main worktree (the first entry of
-   `git worktree list`). Both are gitignored in this repo, so they never appear
-   via checkout; `AGENTS.md` links are only created where the destination
+   `git worktree list`). Context tracked by Git is left as checked out, so each
+   branch keeps its own version. `AGENTS.md` links are only created where the destination
    directory already exists on the checked-out branch. Pass
    `--copy-agent-context` to get independent copies instead (the old behavior).
 6. Prints the absolute path of the new worktree and a hint to `cd` there
@@ -81,6 +81,7 @@ before symlinking was the default) into symlinks pointing at the main worktree.
   `<path>.pre-symlink.bak` before being replaced, so local drift is never
   silently destroyed. Identical copies and already-correct symlinks are
   converted/skipped cleanly (idempotent).
+- Never replaces a path tracked by Git.
 - Refuses to touch the main worktree (it holds the canonical files).
 
 ### List worktrees
@@ -133,8 +134,8 @@ $SKILL_DIR/worktree_remove.py feat/foo --delete-branch
 
 ## Notes
 
-- **Agent context is shared by symlink.** `.agents/` and every `AGENTS.md` in a
-  worktree are symlinks to the main worktree, so editing any of them edits the
+- **Untracked agent context is shared by symlink.** `.agents/` and every
+  `AGENTS.md` that Git does not track are symlinks to the main worktree, so editing any of them edits the
   **canonical** file and the change is visible from every worktree — that is the
   intended single-source behavior. Create the worktree with
   `--copy-agent-context` (or restore one file from its `*.pre-symlink.bak`) if a
