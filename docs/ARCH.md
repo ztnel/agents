@@ -53,8 +53,8 @@ per-client smoke tests, CI and the user's own configuration.
 [`tests/test_host_neutral.py`](../tests/test_host_neutral.py) enforces this.
 
 **Capability skills own capabilities; workflow skills own orchestration.** No
-skill depends on another skill's files or implementation. `developer` and
-`demystifier` are workflow skills: they invoke capability skills by name and own
+skill depends on another skill's files or implementation. `developer`,
+`demystifier` and `mockup` are workflow skills: they invoke capability skills by name and own
 cross-capability policy. They replaced custom agents, which the specification
 does not define and Cursor runs only as sub-agents. The tradeoff: a skill's
 instructions can fade when a long conversation is compacted, so `developer`

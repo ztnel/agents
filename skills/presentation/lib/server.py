@@ -24,7 +24,7 @@ ASSETS = Path(__file__).resolve().parents[1] / "assets"
 STATIC = {"/app.js": "text/javascript", "/style.css": "text/css", "/favicon.svg": "image/svg+xml",
           "/highlight.min.js": "text/javascript",
           "/widget.js": "text/javascript", "/widget.css": "text/css",
-          "/glyphs.js": "text/javascript", "/schematic.js": "text/javascript",
+          "/math-text.js": "text/javascript", "/glyphs.js": "text/javascript", "/schematic.js": "text/javascript",
           "/scene.js": "text/javascript",
           "/mermaid.min.js": "text/javascript", "/mermaid-view.js": "text/javascript"}
 MAX_BODY = 4 * 1024 * 1024  # an offline page sends its backlog, with quotes, in one request
@@ -40,7 +40,7 @@ WIDGET_CSP = ("default-src 'none'; script-src {o} 'unsafe-inline'; style-src {o}
               "img-src data: blob:; frame-ancestors {o}; base-uri 'none'; form-action 'none'; sandbox allow-scripts")
 WIDGET_PAGE = ('<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="/widget.css">'
                '<script src="/widget.js"></script>'
-               '<script src="/glyphs.js"></script><script src="/schematic.js"></script>'
+               '<script src="/math-text.js"></script><script src="/glyphs.js"></script><script src="/schematic.js"></script>'
                '<script src="/scene.js"></script></head><body>\n{body}\n</body></html>')
 
 
@@ -80,7 +80,7 @@ class Session:
         self.doc, self.store = doc, store
         self.cond = threading.Condition()
         self.version = 0
-        self.mtime: float | None = None
+        self.mtime: int | None = None
         self.rendered = document.Rendered("", "", [])
         self.source = ""
         self.error = ""
@@ -129,10 +129,10 @@ class Session:
 
     # -- document ----------------------------------------------------------
     def reload(self) -> bool:
-        """Re-render when the document's mtime changes. Returns whether it did."""
+        """Re-render when the document or one of its images changes. Returns whether it did."""
         try:
             mtime = self.doc.stat().st_mtime_ns
-            if mtime == self.mtime:
+            if mtime == self.mtime and not self._images_changed():
                 return False
             source = self.doc.read_text(encoding="utf-8")
             rendered = document.render_file(self.doc, source)
@@ -156,6 +156,9 @@ class Session:
             self._save()
             self._bump()
         return True
+
+    def _images_changed(self) -> bool:
+        return any(not path.is_file() or path.stat().st_mtime_ns != mtime for path, mtime in self.rendered.files.items())
 
     def watch(self, stop: threading.Event) -> None:
         while not stop.wait(0.4):
@@ -308,6 +311,9 @@ class Handler(BaseHTTPRequestHandler):
             elif route.startswith("/widget/") and route[8:] in session.rendered.widgets:
                 page = WIDGET_PAGE.format(body=session.rendered.widgets[route[8:]])
                 self._send(200, page.encode(), "text/html; charset=utf-8", WIDGET_CSP.format(o=self.server.origin))
+            elif route.startswith("/image/") and route[7:] in session.rendered.images:
+                kind, data = session.rendered.images[route[7:]]
+                self._send(200, data, kind)
             elif route == "/health":
                 self._json(200, {"ok": True, "doc": str(session.doc)})
             elif route == "/api/state":

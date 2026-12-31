@@ -15,7 +15,7 @@ The package follows [Agent Plugins 1.1.0](https://agent-plugins.org/specificatio
 
 ## Install
 
-Both clients load the skills and `mcp.json`. `<version>` is a [release tag](https://github.com/ztnel/agents/releases) such as `v0.9.0`.
+Both clients load the skills and `mcp.json`. `<version>` is a [release tag](https://github.com/ztnel/agents/releases) such as `v0.10.0`.
 
 | | Copilot CLI | Cursor CLI |
 | --- | --- | --- |
@@ -64,16 +64,17 @@ Cursor loads both copies if the plugin is also installed.
 
 ## Workflows
 
-Two skills run a whole workflow in the main conversation. Start one by name:
+Three skills run a whole workflow in the main conversation. Start one by name:
 
 | Workflow | Copilot | Cursor |
 | --- | --- | --- |
 | Take a feature from idea to a reviewed, pushed change | `/agents:developer <feature>` | `/developer <feature>` |
 | Explain a topic on a page you annotate | `/agents:demystifier <topic>` | `/demystifier <topic>` |
+| Compare design options for something visual | `/agents:mockup <idea>` | `/mockup <idea>` |
 
 ## Requirements
 
-The presentation figure check requires `uv`.
+The presentation figure check and `mockup` require `uv`.
 Commits made through the `git-commit` skill record author models, the approver and reviewers, not the client, so a client's own commit-credit setting has no effect. See [commit provenance](docs/ARCH.md#commit-provenance).
 
 ## Review

@@ -36,6 +36,7 @@ import document  # noqa: E402
 import server  # noqa: E402
 
 STATE = ("demystify",)
+FIGURE_SECONDS = 60  # longest check of one figure
 
 
 def session_dir(doc: Path, create: bool = False) -> Path:
@@ -187,7 +188,8 @@ def audit(doc: Path, shots: Path) -> dict:
         return {"ok": False, "document": str(exc), "figures": []}
     shots.mkdir(parents=True, exist_ok=True)
     css = '<link rel="stylesheet" href="/style.css"><style>html,body{height:auto;overflow:visible}#doc{padding:12px}</style>'
-    draw = ('<script src="/mermaid.min.js"></script><script src="/mermaid-view.js"></script>'
+    draw = ('<script src="/mermaid.min.js"></script><script src="/math-text.js"></script>'
+            '<script src="/mermaid-view.js"></script>'
             '<script>drawMermaid(document.querySelector("figure"), "diagram").then((error) => { window.__mermaid = { error }; })</script>')
     figures, pages = [], {}
     for unit, markup in document.figures(rendered):
@@ -199,19 +201,22 @@ def audit(doc: Path, shots: Path) -> dict:
         else:
             script = draw if unit.text.startswith("[mermaid]") else ""
             pages[page] = (f'<!doctype html><html><head><meta charset="utf-8">{css}</head>'
-                           f'<body><article id="doc">{markup}</article>{script}</body></html>')
+                           f'<body><article id="doc">{document.embed_images(rendered, markup)}</article>{script}</body></html>')
         named = unit.text[1:].split("]", 1)[0]
-        figures.append({"line": unit.line, "kind": named if named in ("scene", "mermaid") else unit.kind,
+        figures.append({"line": unit.line, "kind": named if named in ("scene", "mermaid", "image") else unit.kind,
                         "caption": unit.text.split("] ", 1)[-1], "page": page,
                         # Lines of the document above the figure's own first line.
                         "above": 0 if doc.suffix.lower() in document.MERMAID_SUFFIXES else unit.line})
+    source = "" if doc.suffix.lower() in document.MERMAID_SUFFIXES else doc.read_text(encoding="utf-8")
+    text = document.missing_animation(source) + document.raw_math(source)
     if not figures:
-        return {"ok": True, "figures": []}
-    payload = {"assets": str(server.ASSETS), "static": server.STATIC, "shots": str(shots), "pages": pages, "figures": figures}
+        return {"ok": False, "next": "Fix every line in text unless it is deliberate.", "text": text, "figures": []} if text else {"ok": True, "figures": []}
+    payload = {"assets": str(server.ASSETS), "static": server.STATIC, "shots": str(shots), "pages": pages, "figures": figures,
+               "limit": FIGURE_SECONDS}
     script = Path(__file__).with_name("check_page.py")
     try:
         result = proc.run_bytes(["uv", "run", "--quiet", "--script", str(script)],
-                                input_bytes=json.dumps(payload).encode(), timeout=180)
+                                input_bytes=json.dumps(payload).encode(), timeout=120 + FIGURE_SECONDS * len(figures))
         failure = None if result.ok else result.stderr.decode(errors="replace")[-1500:]
     except (OSError, subprocess.TimeoutExpired) as exc:
         failure = str(exc)[-1500:]
@@ -219,15 +224,16 @@ def audit(doc: Path, shots: Path) -> dict:
         raise SkillError(f"cannot render the figures: {failure}",
                          hint="install Chromium once: uv run --with playwright==1.66.1 python -m playwright install chromium")
     checked = json.loads(result.stdout)
-    ok = not any(f["errors"] or f["warnings"] for f in checked)
+    ok = not any(f["errors"] or f["warnings"] for f in checked) and not text
     if ok:
-        return {"ok": True, "next": "View the screenshots. An open page reloads when you save.", "figures": checked}
+        return {"ok": True, "next": "View every screenshot; each step's drawing and plots must show what its text says, numbers included. "
+                                     "An open page reloads when you save.", "figures": checked}
     # Ahead of the figures, so an agent that reads only the first lines still sees it.
     step = "Fix every error, then every warning unless it is deliberate; view the screenshots; run the same command again."
     if any(f["kind"] == "scene" for f in checked):
         reference = Path(__file__).resolve().parents[1] / "references" / "scene.md"
         step += f" Keep the scene and repair it: every field and a working example of each shape are in {reference}; read all of it."
-    return {"ok": False, "next": step, "figures": checked}
+    return {"ok": False, "next": step, **({"text": text} if text else {}), "figures": checked}
 
 
 def cmd_close(args) -> dict:

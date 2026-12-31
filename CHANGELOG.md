@@ -2,6 +2,27 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.10.0] - 2026-12-31
+
+### Added
+- `mockup` skill: renders design options as PNG stills or GIF recordings of an interaction, presents them on an annotated page and iterates until the human picks one (#51). Start it with `/agents:mockup` in Copilot or `/mockup` in Cursor.
+- Presentation documents embed local PNG, GIF and JPEG images, annotated, zoomed and printed like other figures. The page updates when an image file changes.
+- Scene steps zoom into an event: the camera moves to the parts in `focus`, the plots zoom to `play`, and the event runs in slow motion and stops. The whole view shades every event. `duration` gives a scene one finite run and a step's `takes` sets its real length (#50).
+- Scenes have a Replay button and speeds from 0.1× to 4×.
+- The figure check saves a screenshot of every scene step, and warns when a plotted value changes too little to see.
+- Math in figures: `$V_{out}$` is typeset in Mermaid, SVG and scene text. The figure check reports a raw `V_out`, and LaTeX left inside inline code or a plain code block, and a heading that promises an animation on a page where nothing moves.
+
+### Changed
+- Scene parts are plain blocks with a name and live value unless `kind` names a symbol, and `level` draws a bar on them. The `process` symbol and the default cube are gone.
+- The figure check warns when a symbol shows something its part is not, such as a capacitor drawn as a battery, and no longer asks for symbols on plain blocks.
+- Scene steps with `focus` zoom in, so such scenes may have 7 columns and 14 parts.
+
+### Fixed
+- The selected part of a diagram stands out: blocks fill with colour and connections thicken (#49).
+- The figure check no longer hangs on a script that never ends or a run far too long to watch; it reports the figure.
+- A scene colour the engine does not know is reported and drawn grey instead of black.
+- Printed scenes keep their charts side by side, so the bottom is no longer cut off.
+
 ## [0.9.0] - 2026-12-30
 
 ### Added

@@ -108,8 +108,8 @@ def _check_manifests() -> None:
 
 
 def _check_script_locks() -> None:
-    script = REPO_ROOT / "skills" / "presentation" / "lib" / "check_page.py"
-    _run(["uv", "lock", "--check", "--script", str(script)])
+    for script in ("presentation/lib/check_page.py", "mockup/lib/capture.py"):
+        _run(["uv", "lock", "--check", "--script", str(REPO_ROOT / "skills" / script)])
 
 
 def _compile_python() -> None:

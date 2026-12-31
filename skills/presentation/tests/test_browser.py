@@ -458,6 +458,64 @@ class BrowserTest(unittest.TestCase):
         self.assertEqual(good.locator(".c-part").count(), 3)
         bad.get_by_text('did you mean "resistor"?').wait_for()
 
+    def scene_frame(self, spec, **options):
+        self.doc.write_text(f"# Scene\n\n{scene(spec)}\n")
+        context = self.browser.new_context(viewport={"width": 1400, "height": 1000}, **options)
+        self.addCleanup(context.close)
+        page = context.new_page()
+        page.on("pageerror", lambda error: self.errors.append(str(error)))
+        page.goto(f"{self.srv.origin}/#t=test-token")
+        iframe = page.locator("figure", has_text="Example").locator("iframe")
+        iframe.scroll_into_view_if_needed()
+        frame = iframe.element_handle().content_frame()
+        frame.wait_for_function("() => window.__scene?.goto")
+        frame.locator(".scene-story-text").click()  # keys go to the focused frame
+        return page, frame
+
+    def test_a_step_zooms_into_its_event_slows_it_down_and_stops(self):
+        _, frame = self.scene_frame(EVENTS)
+        view = "() => document.querySelector('.scene-view svg').getAttribute('viewBox').split(' ').map(Number)"
+        time_now = "() => __scene.state.t"
+        whole = frame.evaluate(view)
+        self.assertEqual(frame.locator(".scene-plot .s-window").count(), 2)
+        frame.locator("body").press("ArrowRight")
+        frame.wait_for_function("() => __scene.state.t > 4.01")
+        zoomed = frame.evaluate(view)
+        self.assertLess(zoomed[2], whole[2] * 0.75)
+        self.assertEqual(frame.locator(".scene-map.on").count(), 1)
+        self.assertEqual(frame.locator(".scene-plot .s-window").count(), 1)
+        # A tenth of the speed takes ten times as long, and pausing freezes the event.
+        for _ in range(3):
+            frame.get_by_role("button", name="Slower").click()
+        self.assertEqual(frame.locator(".scene-tempo output").text_content(), "0.1×")
+        frame.get_by_role("button", name="Pause").click()
+        paused = frame.evaluate(time_now)
+        frame.wait_for_timeout(300)
+        self.assertEqual(frame.evaluate(time_now), paused)
+        frame.get_by_role("button", name="Play", exact=True).click()
+        for _ in range(5):
+            frame.get_by_role("button", name="Faster").click()
+        frame.wait_for_function("() => document.querySelector('.scene-story-pace').textContent.includes('finished')")
+        end = frame.evaluate("() => ({ ...__scene.state })")
+        self.assertAlmostEqual(end["t"], 4.2)
+        frame.wait_for_timeout(200)
+        self.assertEqual(frame.evaluate(time_now), end["t"])
+        frame.get_by_role("button", name="Replay").click()
+        self.assertLess(frame.evaluate(time_now), 4.2)
+        frame.wait_for_function("() => document.querySelector('.scene-story-pace').textContent.includes('finished')")
+        self.assertEqual(frame.evaluate("() => __scene.state.v"), end["v"])
+        frame.locator("body").press("ArrowLeft")
+        frame.wait_for_function(f"(whole) => String(({view})()) === String(whole)", arg=whole)
+        self.assertEqual(self.errors, [])
+
+    def test_a_step_without_motion_shows_the_end_of_its_event(self):
+        _, frame = self.scene_frame(EVENTS, reduced_motion="reduce")
+        frame.locator("body").press("ArrowRight")
+        self.assertAlmostEqual(frame.evaluate("() => __scene.state.t"), 4.2)
+        frame.get_by_role("button", name="Play", exact=True).click()
+        self.assertLess(frame.evaluate("() => __scene.state.t"), 4.2)
+        self.assertEqual(self.errors, [])
+
     def test_chart_sampling_scales_with_its_display_width(self):
         self.page.set_viewport_size({"width": 450, "height": 900})
         chart = """{
@@ -508,6 +566,18 @@ class BrowserTest(unittest.TestCase):
         page.keyboard.type(text)
         page.keyboard.press("Enter")
 
+    def test_math_in_a_diagram_is_drawn_and_named(self):
+        self.doc.write_text("# Flow\n\n```mermaid\nflowchart LR\n  A -->|$V_{out}$ now| B\n```\n")
+        for browser in (self.browser, self.webkit):
+            with self.subTest(browser=browser.browser_type.name):
+                page = self.open_page(browser)
+                edge = page.locator("figure[data-mermaid=ready] [data-text='V_out now']").first
+                edge.wait_for()
+                heights = page.locator("figure text tspan").filter(has_text=re.compile("^(V|out|now)$")).evaluate_all(
+                    "(all) => all.filter((t) => !t.childElementCount).map((t) => [t.textContent, t.getStartPositionOfChar(0).y])")
+                at = {text: y for text, y in heights}
+                self.assertGreater(at["out"], at["V"] + 1)
+
     def test_every_mermaid_component_takes_its_own_annotation(self):
         flow = "flowchart LR\n  A[Start here] -->|yes| B{Check}\n  subgraph S[Group]\n    B --> C\n  end\n"
         self.doc.write_text(f"# Flow\n\n```mermaid Plan\n{flow}```\n")
@@ -520,6 +590,7 @@ class BrowserTest(unittest.TestCase):
                 figure.locator(".node[data-label='node A'] text").click()
                 self.annotate(page, "rename this")
                 page.keyboard.press("Escape")
+                figure.hover()  # waits until the closing panel no longer moves the figure
                 spot = figure.locator("[data-label='edge B>C'] .hit, [data-label='edge B>C'] + .hit").first.evaluate(
                     "(line) => { const p = line.getPointAtLength(line.getTotalLength() / 2).matrixTransform(line.getScreenCTM()); return [p.x, p.y + 4]; }")
                 page.mouse.click(*spot)
@@ -550,6 +621,31 @@ class BrowserTest(unittest.TestCase):
                 page.keyboard.type(":clear"); page.keyboard.press("Enter")
                 page.wait_for_function("() => !document.querySelector('.annotation')")
                 page.wait_for_timeout(300)
+        self.assertEqual(self.errors, [])
+
+    def test_a_selected_mermaid_part_is_filled_and_restored(self):
+        self.doc.write_text("# Flow\n\n```mermaid Plan\nflowchart LR\n  A[Start] -->|go| B[Stop]\n```\n")
+        paint = """(parts) => parts.flatMap((part) => [part, ...part.querySelectorAll('*')]).filter((node) => node.matches('rect, polygon, path:not(.hit), text')).map((node) => {
+          const { fill, stroke, strokeWidth } = getComputedStyle(node); return [node.localName, fill, stroke, strokeWidth]; })"""
+        for browser in (self.browser, self.webkit):
+            with self.subTest(browser=browser.browser_type.name):
+                page = self.open_page(browser)
+                figure = page.locator("figure[data-mermaid=ready]")
+                figure.wait_for()
+                node, edge = (figure.locator(f"[data-label='{label}']") for label in ("node A", "edge A>B"))
+                plain = node.evaluate_all(paint), edge.evaluate_all(paint)
+                node.locator("text").click()
+                page.wait_for_timeout(300)
+                shapes = {name: fill for name, fill, *_ in node.evaluate_all(paint)}
+                self.assertEqual(shapes["rect"], "rgb(57, 197, 207)")
+                self.assertEqual(shapes["text"], "rgb(6, 21, 26)")
+                figure.get_by_text("go", exact=True).click()
+                page.wait_for_timeout(300)
+                self.assertEqual(node.evaluate_all(paint), plain[0])
+                self.assertIn("4px", [width for *_, width in edge.evaluate_all(paint)])
+                node.locator("text").click()
+                page.wait_for_timeout(300)
+                self.assertEqual(edge.evaluate_all(paint), plain[1])
         self.assertEqual(self.errors, [])
 
     def test_a_component_note_survives_a_new_label_and_reports_a_removed_part(self):
@@ -588,6 +684,26 @@ class BrowserTest(unittest.TestCase):
         self.assertEqual(self.errors, [])
 
 
+    def test_an_image_is_annotated_whole_and_zooms_in_fullscreen(self):
+        self.page.screenshot(path=self.directory / "shot.png")
+        self.doc.write_text("# Options\n\nBefore.\n\n![Option A](shot.png)\n")
+        image = self.page.locator("figure img")
+        image.wait_for()
+        self.assertGreater(image.evaluate("(img) => img.decode().then(() => img.naturalWidth)"), 0)
+        image.click()
+        self.page.keyboard.press("o")
+        before = image.bounding_box()
+        self.assertGreater(before["height"], 600)
+        self.page.keyboard.press("+")
+        self.assertGreater(image.bounding_box()["width"], before["width"] * 1.2)
+        self.page.keyboard.press("0")
+        self.page.keyboard.press("c")
+        self.page.locator("#composer-input").fill("This one")
+        self.page.keyboard.press("Enter")
+        self.page.locator("figure.has-note img").wait_for()
+        self.assertEqual(self.errors, [])
+
+
 CIRCUIT = """{
   title: "Lamp current", params: { r: { label: "R", min: 1, max: 10, value: 5 } },
   parts: {
@@ -609,6 +725,22 @@ TRANSFORMER = """{
   wires: [[[0, 0], [1, 0]], [[0, 1], [1, 1]], [[2, 0], [3, 0]], [[2, 1], [3, 1]]],
   steps: [{ title: "Heavy", text: "More current.", focus: ["t", "r1"], set: { r: 1 } }],
 }"""
+EVENTS = """{
+  title: "Step response", duration: 10,
+  params: { load: { label: "Load", min: 1, max: 10, value: 5 } },
+  init: { v: 0 },
+  update(s, dt) { s.v += ((s.t < 4 ? 0 : s.load) - s.v) / 0.5 * dt; },
+  parts: { a: { kind: "source" }, b: { kind: "controller" }, c: { kind: "motor" }, d: { kind: "gauge", value: s => s.v.toFixed(2) } },
+  links: [{ from: "a", to: "b", rate: s => s.v / 10 }, { from: "b", to: "c", rate: s => s.v / 10 }, { from: "c", to: "d", rate: s => s.v / 10 }],
+  charts: [{ title: "Speed", series: { v: s => s.v } }],
+  layout: "row",
+  steps: [
+    { title: "All", text: "The whole run." },
+    { title: "Kick", text: "The load arrives.", focus: ["a", "b"], play: [4, 4.2], takes: 1 },
+    { title: "Settle", text: "It settles.", focus: ["c", "d"], play: [4.2, 7] },
+  ],
+}"""
+
 FLOW = """{
   title: "Load", params: { load: { label: "Load", min: 0, max: 1, value: 0.5 } },
   parts: { a: { kind: "user" }, b: { kind: "server", level: s => s.load } },
@@ -660,6 +792,17 @@ class SceneCheckTest(unittest.TestCase):
             (FLOW, "level: s => s.load", "level: s => s.laod", "did you mean s.load?"),
             (FLOW, "rate: s => s.load", "rate: s => 3 * s.load", "links[0].rate"),
             (FLOW, "level: s => s.load", "level: 0.5", None),
+            (EVENTS, "takes: 1", "takes: 0", "steps[1].takes"),
+            (EVENTS, "duration: 10", "duration: 3", "steps[1].play"),
+            (FLOW, "params: {", "duration: -1, params: {", "duration"),
+            (EVENTS, "{ v: s => s.v }", "{ v: s => 5 + s.v / 1e4 }", "sees a flat line"),
+            (EVENTS, "duration: 10", "duration: 10, timeScale: 1e-5", "delete timeScale"),
+            (FLOW, 'kind: "user"', 'kind: "battery", label: "Output cap"', "draws a battery, but nothing in"),
+            (FLOW, 'kind: "user"', 'kind: "battery", label: "Battery"', None),
+            (FLOW, 'kind: "user"', 'label: "V_out"', "write $V_{out}$"),
+            (FLOW, 'kind: "user"', 'label: "$V_{out}$", level: s => s.load', None),
+            (FLOW, 'kind: "user"', 'color: s => s.load > 0 ? "warn" : "muted"', '"warn" is not a colour'),
+            (FLOW, 'kind: "user"', 'color: "accent"', '"accent" is not a colour'),
             (FLOW, "params: {", "params: { idle: { min: 0, max: 1, value: 0 }, ", "params.idle: changing it alters nothing"),
         ]
         specs = []
@@ -673,6 +816,22 @@ class SceneCheckTest(unittest.TestCase):
             found = " | ".join(figure["errors"] + figure["warnings"])
             with self.subTest(new):
                 self.assertIn(expected, found) if expected else self.assertEqual(found, "")
+
+    def test_a_script_that_never_ends_is_an_error_not_a_hang(self):
+        import presentation
+
+        with tempfile.TemporaryDirectory() as temp, patch.object(presentation, "FIGURE_SECONDS", 5):
+            doc = Path(temp) / "page.md"
+            doc.write_text("# Page\n\n" + scene(FLOW) + "\n\n" + scene(FLOW.replace("params: {", "update(s) { while (true) s.x = 1; }, params: {")))
+            checked = presentation.audit(doc, Path(temp))
+        good, endless = checked["figures"]
+        self.assertEqual(good["errors"], [])
+        self.assertIn("endless loop", endless["errors"][0])
+
+    def test_a_raw_subscript_in_mermaid_is_reported(self):
+        raw, drawn = self.check("# M\n\n```mermaid\nflowchart LR\n  A -->|V_out| B\n```\n\n```mermaid\nflowchart LR\n  A[user_id] -->|$V_{out}$| B\n```\n")["figures"]
+        self.assertIn("write $V_{out}$", " ".join(raw["warnings"]))
+        self.assertEqual(drawn["warnings"], [])
 
     def test_mermaid_errors_name_their_document_line(self):
         diagrams = ["flowchart LR\n  A -->|\"ok & <fast>\"| B", "flowchart LR\n  A --> --> B", "flowchrt LR\n  A --> B"]

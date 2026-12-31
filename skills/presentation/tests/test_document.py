@@ -2,11 +2,13 @@
 """Rendering, sanitising and anchor-relocation contracts for presentation."""
 
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 import document  # noqa: E402
+from latex import to_text  # noqa: E402
 
 SOURCE = """# Title
 
@@ -34,6 +36,22 @@ class RenderTest(unittest.TestCase):
         self.rendered = document.render(SOURCE)
         self.units = {u.line: u for u in self.rendered.units}
 
+    def test_a_promised_animation_must_exist(self) -> None:
+        page = "# Loop\n\n## Animated load step\n\n- The output sags.\n"
+        self.assertIn('line 3: "Animated load step"', document.missing_animation(page)[0])
+        for moving in ("```scene\n{}\n```\n", "![Loop](loop.gif)\n"):
+            self.assertEqual(document.missing_animation(page + moving), [])
+        self.assertEqual(document.missing_animation("# Loop\n\n```\n# scene\n```\n"), [])
+
+    def test_doubled_backslashes_in_a_diagram_are_latex(self) -> None:
+        self.assertEqual(document.figure_math(r"$V_{\\mathrm{ref}}$"), document.figure_math(r"$V_{\mathrm{ref}}$"))
+        self.assertNotIn("mathrm", document.figure_math(r"$V_{\\mathrm{ref}}$"))
+
+    def test_latex_inside_code_is_named(self) -> None:
+        source = "`$V_{out}$` and $V_{in}$\n\n```\n- $k_p$ and $C_{out}$\n```\n\n```bash\necho $A_{B}$\n```\n\n`cp $SRC_DIR $OUT` costs $5\n"
+        found = document.raw_math(source)
+        self.assertEqual([f.split(" prints")[0] for f in found], ["line 1: $V_{out}$", "line 4: $C_{out}$"])
+
     def test_each_source_line_is_a_unit(self):
         self.assertEqual(self.rendered.title, "Title")
         self.assertEqual(self.units[3].text, "First sentence.")
@@ -47,6 +65,30 @@ class RenderTest(unittest.TestCase):
         self.assertEqual((diagram.kind, diagram.labels), ("diagram", ["client"]))
         for bad in ("onload", "<script", "alert(2)", "javascript:"):
             self.assertNotIn(bad, self.rendered.html)
+
+    def test_a_local_image_is_one_figure_that_follows_its_content(self):
+        with tempfile.TemporaryDirectory() as temp:
+            base = Path(temp)
+            shot = base / "my shot.gif"
+            shot.write_bytes(b"GIF89a\x40\x01\xc8\x00first")
+            source = 'Before.\n![Slide "in"](<my shot.gif>) [!derived] [^1]\nAfter.\n\n[^1]: Me\n'
+            first = document.render(source, base)
+            unit = next(u for u in first.units if u.line == 2)
+            self.assertEqual((unit.kind, unit.text), ("diagram", '[image] Slide "in"'))
+            self.assertIn('alt="Slide &quot;in&quot;" width="320" height="200"', first.html)
+            self.assertIn('data-claim="derived"', first.html)
+            self.assertEqual(len(document.figures(first)), 1)
+            self.assertIn("data:image/gif;base64,", document.embed_images(first, first.html))
+            shot.write_bytes(b"GIF89a\x40\x01\xc8\x00other")
+            self.assertNotEqual(document.render(source, base).html, first.html)
+
+    def test_unusable_images_name_their_line(self):
+        with tempfile.TemporaryDirectory() as temp:
+            base = Path(temp)
+            (base / "notes.png").write_text("secret")
+            for target, reason in (("gone.png", "cannot be read"), ("notes.png", "not a PNG"), ("https://x.test/a.png", "local file")):
+                with self.subTest(target), self.assertRaisesRegex(ValueError, f"line 3 .*{reason}"):
+                    document.render(f"# T\n\n![x]({target})\n", base)
 
     def test_markup_is_escaped(self):
         html = document.render("<img src=x onerror=alert(1)> [x](javascript:alert(1))").html
@@ -65,6 +107,18 @@ class RenderTest(unittest.TestCase):
         self.assertIn("<math><mrow><mi>V</mi><mo>=</mo><mi>I</mi><mi>R</mi></mrow></math>", html)
         self.assertEqual(units[0].text, "Ohm: V=IR, not $5 or $x$.")
         self.assertEqual([(u.line, u.kind, u.text) for u in units[1:]], [(3, "math", "ab"), (7, "math", "α")])
+
+    def test_figure_text_draws_math_and_leaves_code_alone(self):
+        sub, sup, end, gap = "\ue000", "\ue001", "\ue002", "\u00a0"
+        for tex, line in (("V_{out}", f"V{sub}out{end}"), (r"\frac{1}{2\pi RC}", "1/(2πRC)"), ("-x = -3", f"−x{gap}={gap}−3"),
+                          (r"e^{-t/\tau}", f"e{sup}−t/τ{end}"), (r"\hat{x}_k", f"x\u0302{sub}k{end}")):
+            with self.subTest(tex):
+                self.assertEqual(to_text(tex), line)
+        scene = r'''{ a: "$\\Delta V$, $5", // it's $x$
+          b: `${s.v} $V_o$ ${x}`, c: 'from $5 to $6' }'''
+        self.assertEqual(document.scene_math(scene), scene.replace(r"$\\Delta V$", "ΔV").replace("$V_o$", f"V{sub}o{end}"))
+        [unit] = document.render("```svg\n<svg><text>Gain $K_p$ up, a &lt; b</text></svg>\n```").units
+        self.assertEqual(unit.content, "Gain Kp up, a < b")
 
     def test_unknown_latex_is_visible_not_fatal(self):
         html = document.render("$$\\nosuch{x} \\frac{1}$$").html

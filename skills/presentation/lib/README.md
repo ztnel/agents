@@ -60,6 +60,9 @@ name to `references/scene.md`.
 `assets/schematic.js` holds the circuit symbols, joins terminals and wires into
 nets, and solves the wire currents from the parts' currents.
 
+Math in figures goes through `latex.py` `to_text`, which marks subscripts and superscripts with
+private-use characters; `assets/math-text.js` draws them in SVG and HTML.
+
 `assets/mermaid.min.js` is the unmodified `dist/mermaid.min.js` of `mermaid@13.0.0`
 (licence in `mermaid.LICENSE`); the page loads it only for documents with a Mermaid
 diagram and draws in place, not in a frame: Mermaid's `strict` mode and the page's

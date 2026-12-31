@@ -89,6 +89,17 @@
     }
   }
 
+  // Part names come from the source, so they are read before the maths is drawn.
+  function typeset(svg) {
+    const { put, plain, marked } = window.mathText;
+    for (const node of svg.querySelectorAll("*")) {
+      for (const name of ["data-label", "data-text", "aria-label"]) {
+        if (marked(node.getAttribute(name) || "")) node.setAttribute(name, plain(node.getAttribute(name)));
+      }
+      if (!node.childElementCount && marked(node.textContent)) node.matches("text, tspan") ? put(node, node.textContent) : (node.textContent = plain(node.textContent));
+    }
+  }
+
   let queue = Promise.resolve();
   // Replaces a figure's source with its drawing. Resolves to an error message, or null once drawn.
   window.drawMermaid = (figure, id) => (queue = queue.then(async () => {
@@ -102,6 +113,7 @@
       const { svg } = await mermaid.render(id, source, bench);
       holder.insertAdjacentHTML("afterend", svg);
       nameParts(holder.nextElementSibling);
+      typeset(holder.nextElementSibling);
       figure.dataset.mermaid = "ready";
       return null;
     } catch (error) {

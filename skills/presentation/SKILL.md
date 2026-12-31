@@ -1,6 +1,6 @@
 ---
 name: presentation
-description: "Present a Markdown document or a Mermaid .mmd diagram on a live, read-only local page the human annotates and prints to PDF. Supports declarative animated scenes, Mermaid and SVG diagrams annotated part by part, LaTeX math and sandboxed widgets. Annotations stay with the human until they paste them into the conversation with :clip. Use when presenting a document for discussion, including an alignment brief or explainer, when the human wants to review or comment on a Mermaid diagram, or when the human pastes a '## Presentation:' block of annotations. Content and workflow decisions belong to the invoking agent; closing a page is not approval."
+description: "Present a Markdown document or a Mermaid .mmd diagram on a live, read-only local page the human annotates and prints to PDF. Supports declarative animated scenes, Mermaid and SVG diagrams annotated part by part, LaTeX math, images, GIFs and sandboxed widgets. Annotations stay with the human until they paste them into the conversation with :clip. Use when presenting a document for discussion, including an alignment brief or explainer, when the human wants to review or comment on a Mermaid diagram, or when the human pastes a '## Presentation:' block of annotations. Content and workflow decisions belong to the invoking agent; closing a page is not approval."
 ---
 
 # `presentation` — show a document the human annotates
@@ -111,7 +111,11 @@ screenshot paths. Fix the messages, look at the screenshots, and repeat until
   flagged. Badges describe the author's assessment, not automatic verification.
 - Supported Markdown: headings, paragraphs, `-`/`1.` lists (nestable), `>`
   quotes, tables, fenced code, `**bold**`, `*em*`, `` `code` ``, http(s) links.
-  No raw HTML or images.
+  No raw HTML.
+- **Images** are local PNG, GIF or JPEG files: `![Caption](file.png)` alone on a line,
+  relative to the document, with `<…>` around a path containing spaces. Citations and claim
+  badges may follow. An image is one stop, annotated as a whole and zoomable in fullscreen;
+  the page updates when the file changes. A missing or remote image rejects the revision.
 - **Code** fences take a language (`python`, `js`, `bash`, `cpp`, etc.) for local
   syntax highlighting. Omitted languages are auto-detected;
   unsupported ones stay plain text.
@@ -120,7 +124,7 @@ screenshot paths. Fix the messages, look at the screenshots, and repeat until
   search inline math; a display equation is one stop, annotated as a whole. Common commands work: scripts, `\frac`, `\sqrt`, Greek letters,
   operators, functions, accents, `\mathbf`/`\mathbb`, `\left…\right`, `\text`, and
   `matrix`/`pmatrix`/`cases`/`aligned`. Unknown commands render in red. Write `\$`
-  for a literal dollar.
+  for a literal dollar. `$…$` also works in Mermaid, SVG and scene text, drawn on one line, but never inside other code; quote a Mermaid label that contains brackets.
 - **SVG diagrams** are fenced ```` ```svg ```` blocks with inline SVG, for static drawings
   whose geometry matters. Set `viewBox`.
   Put `data-label="name"` on each `<g>` the human may want to discuss. The human

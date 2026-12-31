@@ -16,30 +16,42 @@
     mechanical: { color: "muted", casing: 6, core: 2.5, dash: [3, 9], mark: 2.5, bright: true, speed: 110 },
   };
   const KEYS = {
-    scene: ["title", "params", "init", "update", "timeScale", "timeUnit", "tempRange", "layout", "parts", "wires", "links", "messages", "charts", "steps"],
+    scene: ["title", "params", "init", "update", "timeScale", "duration", "timeUnit", "tempRange", "layout", "parts", "wires", "links", "messages", "charts", "steps"],
     message: ["id", "at", "from", "to", "label", "takes", "lost", "color"],
     param: ["label", "min", "max", "value", "step", "unit", "options"],
     part: ["kind", "label", "sub", "info", "at", "value", "temp", "rate", "level", "on", "alert", "color", "values", "mark", "from", "to", "current", "secondary", "ratio"],
     link: ["id", "from", "to", "kind", "label", "value", "rate", "temp", "color"],
     chart: ["title", "unit", "y", "series", "window", "limit", "x", "xlabel", "mark", "colors"],
-    step: ["title", "text", "focus", "set", "play"],
+    step: ["title", "text", "focus", "set", "play", "takes"],
+  };
+  // Words that justify a physical symbol. A symbol that depicts another thing misleads more than none.
+  const NAMES = {
+    battery: /batter|\bcells?\b|\bpack\b|accumulator/i, capacitor: /capaci|\bcap\b|\bC\d*\b/i, inductor: /induct|choke|coil|\bL\d*\b/i,
+    resistor: /resist|shunt|\bR\d*\b/i, diode: /diode|rectif|\bD\d*\b/i, mosfet: /mosfet|\bfet\b|transistor|\bQ\d*\b/i, switch: /switch|relay|contactor|breaker/i,
+    transformer: /transformer|xfmr/i, source: /source|supply|mains|grid|generator|\bAC\b/i, dcsource: /source|supply|\bDC\b/i,
+    motor: /motor|engine|servo|drive/i, pump: /pump/i, fan: /\bfans?\b|blower/i, radiator: /radiator|heat ?(sink|exchanger)|cooler/i,
+    tank: /tank|reservoir|vessel|bucket|basin|\bcup\b/i, valve: /valve|\btap\b/i, heater: /heat|burner|boiler|furnace|oven/i, lamp: /lamp|light|\bleds?\b|bulb/i,
+    sensor: /sens|probe|thermo|detector|camera|encoder|meter/i, controller: /control|\becu\b|\bplc\b|\bpid?\b|thermostat/i,
+    chip: /chip|\b[cgt]pu\b|\bmcu\b|processor|\bsoc\b|fpga|asic|\bic\b/i,
   };
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const { put, plain, bare } = window.mathText;
   const s$ = (tag, attrs = {}, parent, text) => {
     const node = document.createElementNS(NS, tag);
-    for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
-    if (text !== undefined) node.textContent = text;
+    for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, k === "aria-label" ? plain(v) : v);
+    if (text !== undefined) put(node, text);
     parent?.append(node);
     return node;
   };
   const h$ = (tag, cls, parent, text) => {
     const node = document.createElement(tag);
     if (cls) node.className = cls;
-    if (text !== undefined) node.textContent = text;
+    if (text !== undefined) put(node, text);
     parent?.append(node);
     return node;
   };
-  const colour = (c) => COLORS[c] || c;
+  const isColour = (c) => c in COLORS || CSS.supports("color", c);
+  const colour = (c) => COLORS[c] || (isColour(c) ? c : COLORS.muted);
   const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
   const show = (v) => (typeof v === "number" ? String(+v.toPrecision(3)) : v === undefined || v === null ? "" : String(v));
 
@@ -63,14 +75,14 @@
   }
 
   function wrap(text, max, lines = 2) {
-    const out = [""];
-    for (const word of String(text).split(/\s+/)) {
+    const out = [""], size = (line) => bare(line).length;
+    for (const word of String(text).split(/[ \t\n]+/)) {
       const last = out.at(-1);
-      if (!last || (last.length + word.length + 1) <= max) out[out.length - 1] = last ? `${last} ${word}` : word;
+      if (!last || (size(last) + size(word) + 1) <= max) out[out.length - 1] = last ? `${last} ${word}` : word;
       else out.push(word);
     }
-    if (out.length <= lines && out.every((l) => l.length <= max)) return { lines: out, clipped: false };
-    const kept = out.slice(0, lines).map((l) => (l.length > max ? `${l.slice(0, max - 1)}…` : l));
+    if (out.length <= lines && out.every((l) => size(l) <= max)) return { lines: out, clipped: false };
+    const kept = out.slice(0, lines).map((l) => (size(l) > max ? `${l.slice(0, max - 1)}…` : l));
     if (out.length > lines && !kept.at(-1).endsWith("…")) kept[lines - 1] = `${kept[lines - 1].slice(0, max - 1)}…`;
     return { lines: kept, clipped: true };
   }
@@ -108,6 +120,8 @@
       } else if (typeof p.value !== "boolean") error(`${path}.value`, "must be a number (with min, max), a boolean, or one of options");
     }
     if (spec.messages !== undefined && !Array.isArray(spec.messages) && typeof spec.messages !== "function") error("scene.messages", "must be an array, or s => [ ... ] when it depends on a parameter");
+    if (spec.duration !== undefined && !(spec.duration > 0)) error("scene.duration", "must be the length of the run in simulated seconds, above 0");
+    else if (spec.duration !== undefined && spec.messages) error("scene.duration", "is set by the messages; delete it");
     const schematic = window.sceneCircuit.used(spec);
     const ids = Object.keys(spec.parts || {}), placed = ids.filter((id) => spec.parts[id]?.at), cells = {};
     if (schematic) window.sceneCircuit.validate(spec, error, nearest);
@@ -118,7 +132,7 @@
       known(path, p, KEYS.part);
       if (schematic) continue;
       if (p.current !== undefined) error(`${path}.current`, "works only in a schematic, where every part has from and to and wires join them");
-      const names = [...Object.keys(window.sceneGlyphs), "cells"];
+      const names = ["box", ...Object.keys(window.sceneGlyphs), "cells"];
       if (p.kind !== undefined && !names.includes(p.kind)) {
         const guess = nearest(p.kind, names);
         error(`${path}.kind`, `unknown kind "${p.kind}"${guess ? `; did you mean "${guess}"?` : ""} Allowed: ${names.join(", ")}`);
@@ -160,7 +174,9 @@
       known(path, step, KEYS.step);
       if (!step.title || !step.text) error(path, "needs a title and a text");
       if (step.play !== undefined && !(Array.isArray(step.play) && step.play[0] >= 0 && step.play[0] < step.play[1])) error(`${path}.play`, "must be [from, to] in simulated seconds");
-      if (step.play && !spec.messages) error(`${path}.play`, "works only in a scene with messages");
+      else if (step.play && spec.duration > 0 && step.play[1] > spec.duration) error(`${path}.play`, `ends after the run, which lasts ${spec.duration}; raise duration or shorten it`);
+      if (step.takes !== undefined && !(step.takes > 0)) error(`${path}.takes`, "must be the real seconds the step lasts, above 0");
+      else if (step.takes !== undefined && !timedBy(spec)) error(`${path}.takes`, "sets how long play: [from, to] lasts; add play");
       for (const id of step.focus || []) if (!ids.includes(id) && !linkIds.includes(id)) error(`${path}.focus`, `"${id}" is not a part or link id. Parts: ${ids.join(", ")}`);
       for (const [id, value] of Object.entries(step.set || {})) {
         const p = spec.params?.[id];
@@ -170,6 +186,9 @@
       }
     });
   }
+
+  // A timed scene plays a run of known length and holds at its end; any other scene runs on for ever.
+  const timedBy = (spec) => !!spec.messages || spec.duration !== undefined || (Array.isArray(spec.steps) && spec.steps.some((st) => st?.play));
 
   // Messages for one set of parameter values, checked, with default travel times and the total duration.
   function planFor(spec, values, report) {
@@ -364,11 +383,14 @@
     return out;
   }
 
-  function seconds(v, span, unitName) {
-    if (unitName) return `${show(v)} ${unitName}`;
-    const [unit, scale] = span >= 1 ? ["s", 1] : span >= 1e-3 ? ["ms", 1e3] : span >= 1e-6 ? ["µs", 1e6] : ["ns", 1e9];
-    return `${show(v * scale)} ${unit}`;
+  // Given the gap between ticks, neighbouring ticks stay distinct even far from zero.
+  function seconds(v, span, unitName, gap) {
+    const [unit, scale] = unitName ? [unitName, 1] : span >= 1 ? ["s", 1] : span >= 1e-3 ? ["ms", 1e3] : span >= 1e-6 ? ["µs", 1e6] : ["ns", 1e9];
+    return `${gap ? +(v * scale).toFixed(clamp(1 - Math.floor(Math.log10(gap * scale)), 0, 9)) : show(v * scale)} ${unit}`;
   }
+  const gapOf = (ticks) => (ticks.length > 1 ? ticks[1] - ticks[0] : 0);
+  const mix = (a, b, k) => a + (b - a) * k;
+  const easeInOut = (k) => (k < 0.5 ? 4 * k ** 3 : 1 - (2 - 2 * k) ** 3 / 2);
 
   // A slider step of 1, 2 or 5 times a power of ten, about a hundred steps across the range.
   function stepOf(p) {
@@ -387,6 +409,7 @@
   function scene(spec) {
     const problems = [];
     const report = (level, path, message) => {
+      message = plain(message);
       if (!problems.some((p) => p.path === path && p.message === message)) problems.push({ level, path, message });
     };
     window.__scene = { problems };
@@ -406,7 +429,7 @@
     if (fatal()) { showErrors(); return; }
     spec.parts ??= {};
 
-    const params = spec.params || {}, timeline = !!spec.messages;
+    const params = spec.params || {}, timeline = !!spec.messages, timed = timedBy(spec);
     const extremes = (p) => (p.options ? (Array.isArray(p.options) ? p.options : Object.keys(p.options)).filter((o) => o !== p.value) : typeof p.value === "boolean" ? [!p.value] : [p.min, p.max]);
     const defaults = Object.fromEntries(Object.entries(params).map(([id, p]) => [id, p.value]));
     const planned = new Set(), asked = new Set();
@@ -433,7 +456,17 @@
     if (fatal()) { showErrors(); return; }
     const links = spec.links || [], charts = spec.charts || [], steps = spec.steps || [];
     const first = plan(defaults);
-    const timeScale = spec.timeScale || (first ? first.end / clamp(first.list.length * 1.3, 5, 16) : 1), tempRange = spec.tempRange || [20, 90];
+    const duration = timed && !timeline ? spec.duration ?? Math.max(...steps.map((st) => st.play?.[1] || 0)) : null;
+    const lengthOf = (state) => duration ?? state.plan.end;
+    const timeScale = spec.timeScale || (first ? first.end / clamp(first.list.length * 1.3, 5, 16) : timed ? duration / 8 : 1), tempRange = spec.tempRange || [20, 90];
+    if (timed) {
+      const length = duration ?? first.end, real = length / timeScale;
+      if (!(real >= 1 && real <= 120)) {
+        report("error", "scene.timeScale", `plays the ${+length.toPrecision(3)} long run in ${+real.toPrecision(3)} real seconds; delete timeScale, and the engine picks a readable pace`);
+        showErrors();
+        return;
+      }
+    }
     const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
     const fresh = (values) => {
       const state = { ...structuredClone(typeof spec.init === "function" ? spec.init(values) : spec.init || {}), ...values, t: 0 };
@@ -473,6 +506,8 @@
     const svg = s$("svg", { class: "scene", role: "img", "aria-label": spec.title || Object.values(spec.parts).map((p) => p.label || "").join(", ") }, view);
     const tip = h$("div", "scene-tip", view);
     tip.hidden = true;
+    const map = h$("div", "scene-map", view);
+    map.setAttribute("aria-hidden", "true");
     view.hidden = !Object.keys(spec.parts).length;
     const usesTemp = [...Object.values(spec.parts), ...links].some((x) => x.temp !== undefined);
     if (usesTemp) {
@@ -481,14 +516,14 @@
     }
 
     const parts = Object.entries(spec.parts).map(([id, p]) => {
-      const [tone, make] = circuit ? ["#dbe3ec", null] : window.sceneGlyphs[p.kind || "box"] || ["cyan", null];
+      const [tone, make] = circuit ? ["#dbe3ec", null] : window.sceneGlyphs[p.kind] || ["cyan", null];
       const attached = links.map((l, i) => [l, i]).filter(([l]) => (l.from === id || l.to === id) && l.rate !== undefined);
       return { id, p, tone: colour(p.color || tone), make, attached, phase: 0, live: {}, valueRows: 1, valueChars: 18 };
     });
     const byId = Object.fromEntries(parts.map((p) => [p.id, p]));
     const flows = links.map((l, i) => ({ l, i, style: LINKS[l.kind || "fluid"], phase: 0, live: {} }));
     const placed = circuit ? {} : place(spec);
-    let grid = placed, rects = {}, focus = null, hovered = null, couriers = null;
+    let home = null, grid = placed, rects = {}, focus = null, hovered = null, couriers = null;
 
     // The smallest scale for a drawing: its smallest text (see widget.css) stays at least 8px.
     const smallest = parts.some(({ p }) => p.sub || p.kind === "cells") ? 10.5 : timeline || links.some((l) => l.label || l.value !== undefined) ? 11 : 12.5;
@@ -524,9 +559,9 @@
     function layout() {
       tip.hidden = true; // it was placed for the old size
       const fullscreen = document.body.classList.contains("fullscreen");
-      const home = fullscreen ? controls : stage;
-      if (story && story.parentElement !== home) {
-        home[fullscreen ? "prepend" : "append"](story);
+      const shelf = fullscreen ? controls : stage;
+      if (story && story.parentElement !== shelf) {
+        shelf[fullscreen ? "prepend" : "append"](story);
         window.dm.fullscreen.refit();
       }
       const flowing = document.body.classList.contains("flow"), expanded = fullscreen && !flowing;
@@ -554,8 +589,9 @@
       const cols = Math.max(...Object.values(grid).map((a) => a[0])) + 1;
       const rows = [...new Set(Object.values(grid).map((a) => a[1]))].sort((a, b) => a - b);
       const wanted = (w) => clamp((w - 2 * PAD - (cols - 1) * GAP) / cols, 0, 172);
-      const minimum = 2 * PAD + cols * 118 + (cols - 1) * GAP;
-      const cardW = (w) => Math.max(118, wanted(w));
+      const narrow = parts.some((p) => p.make || p.p.kind === "cells") ? 118 : 96; // words alone need less room
+      const minimum = 2 * PAD + cols * narrow + (cols - 1) * GAP;
+      const cardW = (w) => Math.max(narrow, wanted(w));
       const measure = (w) => {
         const chars = Math.floor((w - 14) / 7.3), small = Math.floor((w - 12) / 6.5);
         const heights = {};
@@ -563,12 +599,13 @@
           const { p } = part;
           if (p.kind === "cells") { part.label = wrap(p.label || part.id, 60, 1); part.sub = wrap(p.sub || "", 80, 1); heights[part.id] = 104 + (p.sub ? 14 : 0); continue; }
           part.label = wrap(p.label || part.id, chars); part.sub = p.sub ? wrap(p.sub, small) : { lines: [] };
-          heights[part.id] = 106 + part.label.lines.length * 15 + part.sub.lines.length * 13 + (p.value === undefined ? 0 : 6 + 15 * part.valueRows) + 6;
+          part.rows = part.label.lines.length * 15 + part.sub.lines.length * 13 + (p.value === undefined ? 0 : 6 + 15 * part.valueRows);
+          heights[part.id] = part.make ? 112 + part.rows : 34 + part.rows + (p.level === undefined ? 0 : 12);
           part.valueChars = Math.floor((w - 10) / 7.8);
         }
         return heights;
       };
-      let heights = measure(118);
+      let heights = measure(narrow);
       const rowHeight = (row) => Math.max(...parts.filter((p) => grid[p.id][1] === row).map((p) => heights[p.id]));
       const natural = () => 2 * PAD + 20 + rows.reduce((sum, r) => sum + rowHeight(r), 0) + (rows.length - 1) * 62;
       arrange(expanded, [minimum, natural()]);
@@ -584,7 +621,9 @@
       }
       const W = Math.round(width / k), w = cardW(W);
       heights = measure(w);
-      const H = Math.round(height > 60 ? Math.max(natural(), height / k) : natural());
+      // The camera keeps the stage's proportions, so a long low row needs height before a step can zoom in on it.
+      const airy = !flowing && cols > 3 && steps.some((st) => st.focus?.length) ? 0.36 * W : 0;
+      const H = Math.round(Math.max(natural(), airy, height > 60 ? height / k : 0));
       const gapX = cols > 1 ? Math.min(timeline ? 360 : 170, (W - 2 * PAD - cols * w) / (cols - 1)) : 0;
       const left = (W - cols * w - (cols - 1) * gapX) / 2;
       const gapY = rows.length > 1 ? 62 + Math.min(110, (H - natural()) / (rows.length - 1)) : 0;
@@ -602,11 +641,12 @@
         }
         rects[part.id] = { x: Math.round(x), y: Math.round(tops[r]), w: Math.round(cw), h: Math.round(parts.length > 1 && part.p.kind !== "cells" ? rowHeight(r) : heights[part.id]) };
       }
-      svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+      home = { x: 0, y: 0, w: W, h: H };
       svg.style.height = expanded ? "100%" : `${Math.round(H * k)}px`;
       svg.style.width = "100%";
       svg.style.minWidth = flowing ? `${Math.ceil(minimum * READABLE)}px` : "";
       draw(W, H);
+      settleCamera();
     }
 
     // -- schematics ---------------------------------------------------------------
@@ -704,11 +744,12 @@
       const W = box[2] - box[0] + 48, H = box[3] - box[1] + 44, k = height > 60 ? Math.min(width / W, height / H, 2.2) : Math.min(width / W, 1.25);
       const w = width / k, h = height > 60 ? height / k : H;
       extent = [W, H];
-      svg.setAttribute("viewBox", `${box[0] - 24 - (w - W) / 2} ${box[1] - 22 - (h - H) / 2} ${w} ${h}`);
+      home = { x: box[0] - 24 - (w - W) / 2, y: box[1] - 22 - (h - H) / 2, w, h };
       svg.style.height = height > 60 ? "100%" : `${Math.round(H * k)}px`;
       svg.style.width = "100%";
       svg.style.minWidth = fixed ? `${Math.ceil(extent[0] * 0.56)}px` : "";
       paintFocus(); paint(0, true);
+      settleCamera();
     }
 
     function paintCircuit(dt) {
@@ -786,10 +827,21 @@
           part.cells = s$("g", {}, g);
           if (p.sub) text("s-sub", r.h - 9, part.sub.lines[0]);
         } else {
-          part.halo = s$("ellipse", { cx: r.w / 2, cy: 56, rx: 62, ry: 52, class: "s-halo" }, g);
-          const art = s$("g", { class: "s-glyph", transform: `translate(${r.w / 2},56) scale(1.3)` }, g);
-          part.redraw = part.make(art);
-          let y = 116;
+          if (part.make) {
+            part.halo = s$("ellipse", { cx: r.w / 2, cy: 56, rx: 62, ry: 52, class: "s-halo" }, g);
+            const art = s$("g", { class: "s-glyph", transform: `translate(${r.w / 2},56) scale(1.3)` }, g);
+            part.redraw = part.make(art);
+          } else {
+            part.halo = null;
+            if (p.level !== undefined) {
+              const bar = { x: 14, y: r.h - 14, height: 4, rx: 2 }, full = r.w - 28;
+              s$("rect", { class: "s-track", width: full, ...bar }, g);
+              const fill = s$("rect", { class: "s-fill", ...bar }, g);
+              part.redraw = ({ level }) => fill.setAttribute("width", (full * level).toFixed(1));
+            }
+          }
+          // Without a symbol the words sit in the middle of the card.
+          let y = part.make ? 116 : 12 + (r.h - part.rows - (p.level === undefined ? 0 : 12)) / 2;
           for (const l of part.label.lines) { text("s-label", y, l); y += 15; }
           for (const l of part.sub.lines) { text("s-sub", y - 1, l); y += 13; }
           if (p.value !== undefined) part.readout = text("s-value", y + 6, "");
@@ -806,7 +858,7 @@
         const room = Math.max(...route.map((b, i) => (!i ? 0 : b[1] === route[i - 1][1] ? Math.abs(b[0] - route[i - 1][0]) - 26 : 130)));
         const name = l.label ? wrap(l.label, clamp(Math.floor(room / 6.7), 8, 18), 3).lines : [];
         const sample = l.value === undefined ? "" : show(ev(`links[${flow.i}].value`, l.value, s));
-        const w = Math.max(...name.map((n) => n.length * 6.7), sample ? (sample.length + 1) * 6.7 : 0) + 12;
+        const w = Math.max(...name.map((n) => bare(n).length * 6.7), sample ? (sample.length + 1) * 6.7 : 0) + 12;
         const hgt = name.length * 13 + (sample ? 13 : 0) + 6;
         let best = null;
         route.forEach((b, i) => {
@@ -836,6 +888,7 @@
         if (!best) continue;
         if (best.cards) report("warning", `links[${flow.i}].label`, `"${l.label || sample}" does not fit beside its line; shorten it`);
         taken.push(best.box);
+        flow.box = best.box;
         flow.tag = s$("g", { class: "s-tag", transform: `translate(${best.box.x},${best.box.y})` }, labels);
         s$("rect", { width: w, height: hgt, rx: 5 }, flow.tag);
         name.forEach((n, i) => s$("text", { x: w / 2, y: 13 + i * 13, "text-anchor": "middle" }, flow.tag, n));
@@ -848,7 +901,7 @@
     function showTip(part) {
       if (!part.p.info) return;
       const box = part.g.getBoundingClientRect(), base = view.getBoundingClientRect();
-      tip.textContent = part.p.info;
+      put(tip, part.p.info);
       tip.hidden = false;
       tip.style.left = `${clamp(box.left - base.left + box.width / 2 - tip.offsetWidth / 2, 4, base.width - tip.offsetWidth - 4)}px`;
       const below = box.bottom - base.top + 8;
@@ -874,9 +927,94 @@
       }
     }
 
+    // -- camera ---------------------------------------------------------------------
+    // A step with a focus zooms the drawing to those parts, and one with play zooms every time axis to
+    // that event; both move together. x, y and z are fractions of the whole drawing, a and b are times.
+    const CLOSEST = 1 / 2.2, TRAVEL = 0.8;
+    let look = { x: 0, y: 0, z: 1, a: 0, b: 1 }, aim = look, leave = look, moved = 1;
+    const scrolling = () => document.body.classList.contains("flow");
+
+    function boxOf(part) {
+      if (!circuit) return rects[part.id];
+      const b = part.g.getBBox(), { e, f } = part.g.transform.baseVal.consolidate().matrix;
+      return { x: b.x + e, y: b.y + f, w: b.width, h: b.height };
+    }
+    function focusBoxes() {
+      const near = links.filter((l) => l.id && focus.has(l.id)), ids = new Set([...focus, ...near.flatMap((l) => [l.from, l.to])]);
+      const between = flows.filter(({ l, routed }) => routed && (near.length ? near.includes(l) : ids.has(l.from) && ids.has(l.to)));
+      return [...parts.filter((p) => ids.has(p.id)).map(boxOf), ...between.flatMap((f) => (f.box ? [f.box] : [])),
+        ...between.flatMap((f) => f.route.map(([x, y]) => ({ x, y, w: 0, h: 0 })))];
+    }
+    function target() {
+      const end = timed ? lengthOf(s) : 1, [from, to] = timed ? span() : [0, 1], room = to - from < end * 0.98 ? (to - from) * 0.15 : 0;
+      const whole = { x: 0, y: 0, z: 1, a: Math.max(0, from - room), b: Math.min(end, to + room) };
+      const boxes = focus && home && !scrolling() ? focusBoxes() : [];
+      if (!boxes.length) return whole;
+      const x0 = Math.min(...boxes.map((b) => b.x)) - 26, x1 = Math.max(...boxes.map((b) => b.x + b.w)) + 26;
+      const y0 = Math.min(...boxes.map((b) => b.y)) - 34, y1 = Math.max(...boxes.map((b) => b.y + b.h)) + 26;
+      const z = Math.max((x1 - x0) / home.w, (y1 - y0) / home.h, CLOSEST);
+      if (z > 0.86) return whole;
+      return { ...whole, z, x: clamp(((x0 + x1) / 2 - home.x) / home.w - z / 2, 0, 1 - z), y: clamp(((y0 + y1) / 2 - home.y) / home.h - z / 2, 0, 1 - z) };
+    }
+    function applyCamera() {
+      if (!home) return;
+      svg.setAttribute("viewBox", [home.x + look.x * home.w, home.y + look.y * home.h, look.z * home.w, look.z * home.h].map((v) => +v.toFixed(2)).join(" "));
+      const frame_ = map.querySelector(".s-frame");
+      if (frame_) for (const [name, value] of [["x", home.x + look.x * home.w], ["y", home.y + look.y * home.h], ["width", look.z * home.w], ["height", look.z * home.h]]) frame_.setAttribute(name, value);
+    }
+    function travel() {
+      leave = look; aim = target();
+      moved = reduced || Object.keys(aim).every((key) => Math.abs(aim[key] - leave[key]) < 1e-3 * (key < "c" ? aim.b - aim.a : 1)) ? 1 : 0;
+      if (moved === 1) look = aim;
+      drawMap(); applyCamera(); scrollToFocus();
+    }
+    // The layout or the length of the run changed under the camera.
+    function settleCamera() {
+      aim = target();
+      if (moved === 1) look = aim;
+      drawMap(); applyCamera(); scrollToFocus();
+    }
+    function moveCamera(real) {
+      moved = Math.min(1, moved + real / TRAVEL);
+      const k = easeInOut(moved);
+      look = moved === 1 ? aim : Object.fromEntries(Object.keys(aim).map((key) => [key, mix(leave[key], aim[key], k)]));
+      applyCamera();
+    }
+    function scrollToFocus() {
+      if (!home || !scrolling() || !focus) return;
+      const boxes = focusBoxes(), middle = (Math.min(...boxes.map((b) => b.x)) + Math.max(...boxes.map((b) => b.x + b.w))) / 2;
+      view.scrollTo({ left: ((middle - home.x) / home.w) * view.scrollWidth - view.clientWidth / 2, behavior: reduced || !ready ? "auto" : "smooth" });
+    }
+    // While zoomed in, a small map shows where in the whole drawing this is. It takes a free corner or stays away.
+    function drawMap() {
+      map.classList.remove("on");
+      if (!home || aim.z === 1) return;
+      const outer = view.getBoundingClientRect(), box = svg.getBoundingClientRect(), k = Math.min(box.width / home.w, box.height / home.h) / aim.z;
+      const left = box.left - outer.left, top = box.top - outer.top;
+      const seen = focusBoxes().map((b) => ({ x: left + (b.x - home.x - aim.x * home.w) * k, y: top + (b.y - home.y - aim.y * home.h) * k, w: b.w * k, h: b.h * k }));
+      const key = view.querySelector(".scene-key")?.getBoundingClientRect();
+      if (key) seen.push({ x: key.left - outer.left, y: key.top - outer.top, w: key.width, h: key.height });
+      for (const w of [150, 110, 80]) {
+        const h = (w * home.h) / home.w;
+        if (w > box.width * 0.3 || h > box.height * 0.45) continue;
+        const spot = [[1, 1], [0, 1], [1, 0], [0, 0]].map(([r, b]) => ({ x: left + (r ? box.width - w - 10 : 10), y: top + (b ? box.height - h - 10 : 10) }))
+          .find((p) => !seen.some((o) => p.x < o.x + o.w + 4 && p.x + w > o.x - 4 && p.y < o.y + o.h + 4 && p.y + h > o.y - 4));
+        if (!spot) continue;
+        map.replaceChildren();
+        Object.assign(map.style, { left: `${spot.x}px`, top: `${spot.y}px`, width: `${w}px`, height: `${h}px` });
+        const root = s$("svg", { viewBox: `${home.x} ${home.y} ${home.w} ${home.h}` }, map);
+        for (const e of circuit?.edges || []) s$("path", { class: "s-way", d: e.wire.getAttribute("d") }, root);
+        for (const flow of flows) if (flow.routed) s$("path", { class: "s-way", d: rounded(flow.route) }, root);
+        for (const part of circuit ? parts.filter((p) => focus.has(p.id)) : parts) { const b = boxOf(part); s$("rect", { class: focus.has(part.id) ? "on" : "", x: b.x, y: b.y, width: b.w, height: b.h, rx: 12 }, root); }
+        s$("rect", { class: "s-frame" }, root);
+        map.classList.add("on");
+        return;
+      }
+    }
+
     // -- per-frame painting -------------------------------------------------------
     const set = (node, name, value) => { if (node && node.getAttribute(name) !== value) node.setAttribute(name, value); };
-    const write = (node, value) => { if (node && node.textContent !== value) node.textContent = value; };
+    const write = (node, value) => { if (node && node.written !== value) { put(node, value); node.written = value; } };
     const temperature = (path, v) => (v === undefined ? undefined : (num(path, v, s, tempRange[0]) - tempRange[0]) / (tempRange[1] - tempRange[0]));
 
     function paint(dt, snap = false) {
@@ -952,7 +1090,7 @@
         const flow = flows.find((f) => f.l.from === m.from && f.l.to === m.to);
         if (!flow?.routed) return;
         const dead = m.lost && q > 0.5, at = flow.core.getPointAtLength(flow.core.getTotalLength() * (m.lost ? Math.min(q, 0.5) : q));
-        const words = `${dead ? "✕ " : ""}${m.label}`, w = Math.max(20, words.length * 6.8 + 16);
+        const words = `${dead ? "✕ " : ""}${m.label}`, w = Math.max(20, bare(words).length * 6.8 + 16);
         write(g.childNodes[1], words);
         set(g.childNodes[0], "width", w); set(g.childNodes[0], "x", -w / 2);
         g.style.setProperty("--a", dead ? COLORS.red : colour(m.color || flow.style.color));
@@ -965,33 +1103,37 @@
     const gutter = { l: 44, r: 16 };
     // The same messages against time: one lane per part, a slanted line per message, a moving "now".
     function drawLadder() {
-      const W = ladder.clientWidth, { list, end } = s.plan;
+      const W = ladder.clientWidth, { list } = s.plan;
       const lanes = parts.filter((p) => list.some((m) => m.from === p.id || m.to === p.id));
       const H = ladder.clientHeight;
       if (W < 80 || H < 40) return;
       const names = lanes.map((p) => wrap(p.p.label || p.id, 14, 1).lines[0]);
       const left = gutter.l, right = gutter.r, top = 18, floor = H - 30;
-      const X = (t) => left + (t / end) * (W - left - right), Y = (id) => { const i = lanes.findIndex((p) => p.id === id); return lanes.length < 2 ? top : top + (i * (floor - top)) / (lanes.length - 1); };
+      const { a, b } = look, X = (t) => left + ((t - a) / (b - a)) * (W - left - right), Y = (id) => { const i = lanes.findIndex((p) => p.id === id); return lanes.length < 2 ? top : top + (i * (floor - top)) / (lanes.length - 1); };
       const root = ladder.firstChild;
       root.setAttribute("viewBox", `0 0 ${W} ${H}`);
       root.replaceChildren();
-      const [from, to] = span();
-      if (to - from < end * 0.98) s$("rect", { class: "s-window", x: X(from), width: X(Math.min(to, end)) - X(from), y: 4, height: floor - top + 28, rx: 6 }, root);
-      for (const v of niceTicks(0, end, clamp(Math.floor((W - left) / 90), 2, 8))) s$("text", { class: "s-tick", x: X(v), y: H - 4, "text-anchor": "middle" }, root, seconds(v, end, spec.timeUnit));
+      clip(root, "scene-ladder-clip", left - 5, 0, W - left - right + 10, H);
+      drawWindows(root, X, left, W - right, 4, floor - top + 28);
+      const ticks = niceTicks(a, b, clamp(Math.floor((W - left) / 90), 2, 8));
+      for (const v of ticks) s$("text", { class: "s-tick", x: X(v), y: H - 4, "text-anchor": "middle" }, root, seconds(v, b - a, spec.timeUnit, gapOf(ticks)));
       lanes.forEach((p, i) => { s$("line", { class: "s-lane", x1: left, x2: W - right, y1: Y(p.id), y2: Y(p.id) }, root); s$("text", { class: "s-series", x: left - 12, y: Y(p.id) + 4, "text-anchor": "end" }, root, names[i]); });
       const placed = [], active = (m) => s.t >= m.at && s.t < m.at + m.takes;
-      const texts = s$("g", {}, null);
-      for (const m of [...list].sort((a, b) => active(b) - active(a) || a.at - b.at)) {
+      const texts = s$("g", {}, null), lines = s$("g", { "clip-path": "url(#scene-ladder-clip)" }, root);
+      for (const m of [...list].filter((x) => x.at < b && x.at + x.takes > a).sort((a, b) => active(b) - active(a) || a.at - b.at)) {
         const flow = flows.find((f) => f.l.from === m.from && f.l.to === m.to), tone = m.lost ? COLORS.red : colour(m.color || flow.style.color);
         const reach = m.lost ? 0.5 : 1, x1 = X(m.at), y1 = Y(m.from), x2 = x1 + (X(m.at + m.takes) - x1) * reach, y2 = y1 + (Y(m.to) - y1) * reach;
         const q = clamp((s.t - m.at) / m.takes / reach, 0, 1);
-        s$("line", { x1, y1, x2, y2, stroke: tone, "stroke-width": 1.5, opacity: 0.25, "stroke-dasharray": "3 4" }, root);
-        if (q > 0) s$("line", { x1, y1, x2: x1 + (x2 - x1) * q, y2: y1 + (y2 - y1) * q, stroke: tone, "stroke-width": active(m) ? 3 : 2, "stroke-linecap": "round" }, root);
-        if (m.lost) s$("path", { d: `M${x2 - 5},${y2 - 5}l10,10M${x2 + 5},${y2 - 5}l-10,10`, stroke: tone, "stroke-width": 2.2, opacity: q === 1 ? 1 : 0.35 }, root);
-        else s$("circle", { cx: x2, cy: y2, r: 3.5, fill: tone, opacity: q === 1 ? 1 : 0.35 }, root);
-        const w = m.label.length * 6.7 + 4;
-        for (const at of m.lost ? [0.4, 0.8] : [0.5, 0.3, 0.7]) {
-          const cx = clamp(x1 + (x2 - x1) * at, left + w / 2, W - right - w / 2), cy = y1 + (y2 - y1) * at;
+        s$("line", { x1, y1, x2, y2, stroke: tone, "stroke-width": 1.5, opacity: 0.25, "stroke-dasharray": "3 4" }, lines);
+        if (q > 0) s$("line", { x1, y1, x2: x1 + (x2 - x1) * q, y2: y1 + (y2 - y1) * q, stroke: tone, "stroke-width": active(m) ? 3 : 2, "stroke-linecap": "round" }, lines);
+        if (m.lost) s$("path", { d: `M${x2 - 5},${y2 - 5}l10,10M${x2 + 5},${y2 - 5}l-10,10`, stroke: tone, "stroke-width": 2.2, opacity: q === 1 ? 1 : 0.35 }, lines);
+        else s$("circle", { cx: x2, cy: y2, r: 3.5, fill: tone, opacity: q === 1 ? 1 : 0.35 }, lines);
+        const w = bare(m.label).length * 6.7 + 4;
+        // Labels sit on the part of the line that the time axis shows.
+        const near = clamp((left - x1) / (x2 - x1), 0, 1), far = clamp((W - right - x1) / (x2 - x1), 0, 1);
+        if (far - near < 0.02) continue;
+        for (const part of m.lost ? [0.4, 0.8] : [0.5, 0.3, 0.7]) {
+          const at = mix(near, far, part), cx = clamp(x1 + (x2 - x1) * at, left + w / 2, W - right - w / 2), cy = y1 + (y2 - y1) * at;
           if (placed.some((o) => Math.abs(o.cx - cx) < (o.w + w) / 2 + 4 && Math.abs(o.cy - cy) < 14)) continue;
           placed.push({ cx, cy, w });
           s$("text", { class: "s-note", x: cx, y: cy + 4, "text-anchor": "middle", style: `fill:${tone}`, opacity: s.t >= m.at ? 1 : 0.45 }, texts, m.label);
@@ -999,7 +1141,17 @@
         }
       }
       root.append(texts);
-      s$("line", { class: "s-now", x1: X(Math.min(s.t, end)), x2: X(Math.min(s.t, end)), y1: 6, y2: floor + 10 }, root);
+      s$("line", { class: "s-now", x1: X(s.t), x2: X(s.t), y1: 6, y2: floor + 10 }, lines);
+    }
+
+    function clip(root, id, x, y, width, height) { s$("rect", { x, y, width, height }, s$("clipPath", { id }, root)); }
+    // The whole view shades every event of the run on show, which marks what the steps zoom into; an event shades only itself.
+    function drawWindows(root, X, left, right, y, height) {
+      steps.forEach((st, i) => {
+        if (!st.play || (i !== step && (steps[step]?.play || Object.entries(st.set || {}).some(([id, v]) => s[id] !== v)))) return;
+        const x0 = clamp(X(st.play[0]), left, right), x1 = clamp(X(Math.min(st.play[1], lengthOf(s))), left, right);
+        if (x1 - x0 > 0.5) s$("rect", { class: `s-window${i === step ? " on" : ""}`, x: x0, width: x1 - x0, y, height, rx: 4 }, root);
+      });
     }
 
     function paintCells(part) {
@@ -1032,8 +1184,8 @@
     const board = plots.length || timeline ? h$("div", `scene-charts${timeline ? " timeline" : ""}`, stage) : null;
     let ladder = null;
     if (timeline) {
-      gutter.l = Math.max(44, ...parts.filter((p) => links.some((l) => l.from === p.id || l.to === p.id)).map((p) => wrap(p.p.label || p.id, 14, 1).lines[0].length * 6.8 + 24));
-      gutter.r = Math.max(16, ...plots.filter((p) => !p.over).flatMap((p) => p.names.map((n) => Math.min(150, (n.length + 8) * 6.7 + 12))));
+      gutter.l = Math.max(44, ...parts.filter((p) => links.some((l) => l.from === p.id || l.to === p.id)).map((p) => bare(wrap(p.p.label || p.id, 14, 1).lines[0]).length * 6.8 + 24));
+      gutter.r = Math.max(16, ...plots.filter((p) => !p.over).flatMap((p) => p.names.map((n) => Math.min(150, (seen(n).length + 8) * 6.7 + 12))));
     }
     if (timeline) {
       const host = h$("div", "scene-chart scene-ladder", board);
@@ -1051,7 +1203,21 @@
       plot.host.addEventListener("pointerleave", () => { plot.hover = null; drawPlot(plot); });
     }
 
+    // The whole run, computed ahead: the plots draw it faintly and fill it in as time passes.
+    function traceRun() {
+      const over = plots.filter((plot) => !plot.over), state = fresh(values());
+      over.forEach((plot) => { plot.history = []; });
+      if (!over.length) return;
+      const keep = () => over.forEach((plot) => plot.history.push({ t: state.t, v: plot.names.map((n) => num(`charts[${plot.i}].series["${n}"]`, plot.c.series[n], state, 0)) }));
+      run(state, 0); state.t = 0; keep();
+      for (let i = 1; i < ticks_.length; i++) {
+        run(state, ticks_[i] - state.t); state.t = ticks_[i];
+        if (ticks_[i] - over[0].history.at(-1).t >= sampling(ticks_[i]) || i === ticks_.length - 1) keep();
+      }
+    }
+
     function record() {
+      if (timed) return;
       for (const plot of plots) {
         if (plot.over) continue;
         const last = plot.history.at(-1);
@@ -1064,7 +1230,7 @@
     function drawPlot(plot) {
       const { c, names, tones } = plot, W = plot.host.clientWidth, H = plot.host.clientHeight;
       if (W < 80 || H < 40) return;
-      const longest = Math.max(...names.map((n) => n.length)), stacked = W < 380;
+      const longest = Math.max(...names.map((n) => bare(n).length)), stacked = W < 380;
       const pad = { l: W < 220 ? 36 : 44, r: W < 220 ? 44 : stacked ? 60 : Math.min(W * 0.34, (longest + 8) * 6.7 + 12), t: 10, b: c.xlabel ? 34 : 22 };
       if (timeline && !plot.over) Object.assign(pad, gutter);
       let rows, x0, x1;
@@ -1076,6 +1242,11 @@
         rows = plot.history;
         x0 = Math.max(0, s.t - plot.window); x1 = x0 + plot.window;
       }
+      const running = timed && !plot.over;
+      if (running) {
+        x0 = look.a; x1 = look.b;
+        rows = rows.filter((r, i) => (rows[i + 1] || r).t >= x0 && (rows[i - 1] || r).t <= x1);
+      }
       if (!rows.length) return;
       let [lo, hi] = c.y || [Infinity, -Infinity];
       for (const r of rows) for (const v of r.v) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
@@ -1086,35 +1257,44 @@
       }
       plot.lo = plot.lo === undefined ? lo : plot.lo + (lo - plot.lo) * (Math.abs(lo - plot.lo) < 1e-6 ? 1 : 0.25);
       plot.hi = plot.hi === undefined ? hi : plot.hi + (hi - plot.hi) * (Math.abs(hi - plot.hi) < 1e-6 ? 1 : 0.25);
+      plot.moving = Math.abs(lo - plot.lo) + Math.abs(hi - plot.hi) > (hi - lo) * 1e-3;
       if (plot.lo === plot.hi) plot.hi += 1;
       const X = (v) => pad.l + ((v - x0) / (x1 - x0)) * (W - pad.l - pad.r), Y = (v) => H - pad.b - ((v - plot.lo) / (plot.hi - plot.lo)) * (H - pad.t - pad.b);
-      const { svg: root } = plot;
+      const { svg: root } = plot, inner = `scene-plot-${plot.i}`;
       root.setAttribute("viewBox", `0 0 ${W} ${H}`);
       root.replaceChildren();
+      if (running) {
+        clip(root, inner, pad.l, 0, W - pad.l - pad.r + 5, H - pad.b + 3);
+        drawWindows(root, X, pad.l, W - pad.r, pad.t - 4, H - pad.t - pad.b + 4);
+      }
       for (const v of niceTicks(plot.lo, plot.hi, clamp(Math.floor(H / 34), 1, 6))) {
         s$("line", { class: "s-grid", x1: pad.l, x2: W - pad.r, y1: Y(v), y2: Y(v) }, root);
         s$("text", { class: "s-tick", x: pad.l - 7, y: Y(v) + 4, "text-anchor": "end" }, root, show(v));
       }
       const across = W - pad.l - pad.r;
-      for (const v of niceTicks(x0, x1, across < 180 ? (across < 80 ? 1 : 2) : Math.min(7, Math.floor(across / 80)))) {
-        s$("text", { class: "s-tick", x: X(v), y: H - pad.b + 15, "text-anchor": "middle" }, root, plot.over ? show(v) : seconds(v, x1 - x0, spec.timeUnit));
-      }
+      const ticks = niceTicks(x0, x1, across < 180 ? (across < 80 ? 1 : 2) : Math.min(7, Math.floor(across / 80)));
+      for (const v of ticks) s$("text", { class: "s-tick", x: X(v), y: H - pad.b + 15, "text-anchor": "middle" }, root, plot.over ? show(v) : seconds(v, x1 - x0, spec.timeUnit, gapOf(ticks)));
       if (c.xlabel) s$("text", { class: "s-tick", x: (pad.l + W - pad.r) / 2, y: H - 4, "text-anchor": "middle" }, root, c.xlabel);
       if (c.limit) {
         s$("line", { class: "s-limit", x1: pad.l, x2: W - pad.r, y1: Y(c.limit.value), y2: Y(c.limit.value) }, root);
         s$("text", { class: "s-limit-text", x: pad.l + 6, y: Y(c.limit.value) - 5 }, root, c.limit.label || "limit");
       }
+      const now = running ? { t: s.t, v: names.map((n) => num(`charts[${plot.i}].series["${n}"]`, c.series[n], s, 0)) } : rows.at(-1);
       const focusX = plot.hover !== null ? clamp(x0 + ((plot.hover - pad.l) / (W - pad.l - pad.r)) * (x1 - x0), rows[0].t, rows.at(-1).t)
-        : plot.over ? (c.mark === undefined ? null : num(`charts[${plot.i}].mark`, c.mark, s, x0)) : rows.at(-1).t;
-      const point = focusX === null ? rows.at(-1) : rows.reduce((best, r) => (Math.abs(r.t - focusX) < Math.abs(best.t - focusX) ? r : best));
+        : plot.over ? (c.mark === undefined ? null : num(`charts[${plot.i}].mark`, c.mark, s, x0)) : now.t;
+      const point = focusX === null || (running && plot.hover === null) ? now : rows.reduce((best, r) => (Math.abs(r.t - focusX) < Math.abs(best.t - focusX) ? r : best));
+      if (running) s$("line", { class: "s-now", x1: X(now.t), x2: X(now.t), y1: pad.t - 4, y2: H - pad.b, "clip-path": `url(#${inner})` }, root);
       if (plot.hover !== null || (plot.over && focusX !== null)) s$("line", { class: "s-cursor", x1: X(point.t), x2: X(point.t), y1: pad.t, y2: H - pad.b }, root);
+      const body = running ? s$("g", { "clip-path": `url(#${inner})` }, root) : root, past = running ? [...rows.filter((r) => r.t < now.t), now] : rows;
       names.forEach((n, k) => {
-        const d = rows.map((r, i) => `${i ? "L" : "M"}${X(r.t).toFixed(1)},${clamp(Y(r.v[k]), pad.t - 2, H - pad.b + 2).toFixed(1)}`).join("");
-        if (names.length === 1) s$("path", { d: `${d}L${X(rows.at(-1).t)},${H - pad.b}L${X(rows[0].t)},${H - pad.b}Z`, fill: tones[k], opacity: 0.1 }, root);
-        s$("path", { d, fill: "none", stroke: tones[k], "stroke-width": 2, "stroke-linejoin": "round" }, root);
+        const trail = (list) => list.map((r, i) => `${i ? "L" : "M"}${X(r.t).toFixed(1)},${clamp(Y(r.v[k]), pad.t - 2, H - pad.b + 2).toFixed(1)}`).join("");
+        const d = trail(past);
+        if (running) s$("path", { d: trail(rows), fill: "none", stroke: tones[k], "stroke-width": 1.5, opacity: 0.35 }, body);
+        if (names.length === 1) s$("path", { d: `${d}L${X(past.at(-1).t)},${H - pad.b}L${X(past[0].t)},${H - pad.b}Z`, fill: tones[k], opacity: 0.1 }, body);
+        s$("path", { d, fill: "none", stroke: tones[k], "stroke-width": 2, "stroke-linejoin": "round" }, body);
       });
       const tags = names.map((n, k) => ({ n, k, y: clamp(Y(point.v[k]), pad.t, H - pad.b), v: point.v[k] })).sort((a, b) => a.y - b.y);
-      tags.forEach((tag) => { if (focusX !== null) s$("circle", { cx: X(point.t), cy: tag.y, r: 3.5, fill: tones[tag.k], stroke: "#0d1117", "stroke-width": 1.5 }, root); });
+      tags.forEach((tag) => { if (focusX !== null && point.t >= x0 && point.t <= x1) s$("circle", { cx: X(point.t), cy: tag.y, r: 3.5, fill: tones[tag.k], stroke: "#0d1117", "stroke-width": 1.5 }, root); });
       tags.forEach((tag, i) => { tag.ly = i ? Math.max(tag.y, tags[i - 1].ly + 14) : tag.y; });
       const spill = Math.max(0, tags.at(-1).ly - (H - pad.b));
       if (spill) for (let i = tags.length - 1, floor = H - pad.b; i >= 0; i--) { tags[i].ly = Math.min(tags[i].ly, floor); floor = tags[i].ly - 14; }
@@ -1125,24 +1305,25 @@
     let step = -1;
     const tweens = new Map();
     const story = steps.length ? h$("div", "scene-story", stage) : null;
-    let storyTitle, storyText, dots;
+    let storyTitle, storyText, storyPace, dots;
     if (story) {
       const bar = h$("div", "scene-story-nav", story);
-      const nav = (label, name, go) => { const b = h$("button", "", null, label); b.type = "button"; b.setAttribute("aria-label", name); b.onclick = go; return b; };
+      const nav = (label, name, go) => { const b = h$("button", "", null, label); b.type = "button"; b.setAttribute("aria-label", plain(name)); b.onclick = go; return b; };
       bar.append(nav("←", "Previous step", () => goto(step - 1)));
       dots = steps.map((st, i) => { const b = nav("", `Step ${i + 1}: ${st.title}`, () => goto(i)); b.className = "dot"; bar.append(b); return b; });
       bar.append(nav("→", "Next step", () => goto(step + 1)));
       const words = h$("div", "scene-story-text", story);
       storyTitle = h$("strong", "", words); storyText = h$("span", "", words);
+      if (timed) { storyPace = h$("div", "scene-story-pace", story); storyPace.setAttribute("aria-live", "off"); }
       story.setAttribute("aria-live", "polite");
     }
     function goto(i) {
       step = clamp(i, 0, steps.length - 1);
       const st = steps[step];
       focus = st.focus?.length ? new Set(st.focus) : null;
-      storyTitle.textContent = st.title; storyText.textContent = st.text;
+      put(storyTitle, st.title); put(storyText, st.text);
       dots.forEach((d, k) => { d.classList.toggle("on", k === step); d.setAttribute("aria-current", k === step ? "step" : "false"); });
-      if (timeline) {
+      if (timed) {
         for (const [id, value] of Object.entries(st.set || {})) { s[id] = value; inputs[id]?.show(value); }
         if (ready) { playing = !reduced; replay(); }
       } else for (const [id, value] of Object.entries(st.set || {})) {
@@ -1150,6 +1331,7 @@
         else setParam(id, value);
       }
       paintFocus();
+      if (ready) { travel(); drawCharts(); }
     }
 
     // -- controls -----------------------------------------------------------------
@@ -1159,7 +1341,7 @@
     function setParam(id, value) {
       s[id] = value;
       inputs[id].show(value);
-      if (timeline) { if (ready) replay(); } else if (!playing) settle();
+      if (timed) { if (ready) { replay(); settleCamera(); } } else if (!playing) settle();
     }
     for (const [id, p] of Object.entries(params)) {
       const label = p.label || id;
@@ -1168,7 +1350,7 @@
         const wrapper = h$("div", "control", controls);
         h$("label", "", wrapper, label);
         const group = h$("div", "scene-segments", wrapper);
-        group.setAttribute("role", "group"); group.setAttribute("aria-label", label);
+        group.setAttribute("role", "group"); group.setAttribute("aria-label", plain(label));
         const buttons = entries.map(([key, name]) => {
           const b = h$("button", "", group, name);
           b.type = "button"; b.onclick = () => { tweens.delete(id); setParam(id, key); };
@@ -1194,25 +1376,73 @@
     const transport = h$("div", "control-group scene-transport", controls);
     const button = (label, act) => { const b = h$("button", "", transport, label); b.type = "button"; b.onclick = act; return b; };
     let playing = !reduced, speed = 1, clock = 0, halted = false, ready = false;
-    const play = button("", () => { if (halted || held()) { timeline ? replay() : restart(); playing = false; } playing = !playing; sync(); });
-    button("Restart", () => { timeline ? replay() : restart(); playing = true; sync(); });
-    const rates = [0.25, 1, 4];
-    const pace = button("1×", () => { speed = rates[(rates.indexOf(speed) + 1) % rates.length]; pace.textContent = `${speed}×`; });
-    pace.setAttribute("aria-label", "Playback speed");
-    const sync = () => { const rest = held(); play.textContent = rest ? "Replay" : playing ? "Pause" : "Play"; play.setAttribute("aria-pressed", String(playing && !rest)); };
-    // A scene with messages plays its step's time window, then holds the last moment.
-    const span = () => [steps[step]?.play?.[0] ?? 0, steps[step]?.play?.[1] ?? s.plan.end];
-    const held = () => timeline && ready && s.t >= span()[1] - 1e-9;
-    function replay() {
+    const again = () => (timed ? replay(true) : restart());
+    const play = button("", () => { if (halted || held()) { again(); playing = false; } playing = !playing; sync(); });
+    const redo = button(timed ? "Replay" : "Restart", () => { again(); playing = true; sync(); });
+    const RATES = [0.1, 0.25, 0.5, 1, 2, 4];
+    const tempo = h$("div", "scene-tempo", transport);
+    tempo.setAttribute("role", "group"); tempo.setAttribute("aria-label", "Playback speed");
+    const shift = (by) => { speed = RATES[clamp(RATES.indexOf(speed) + by, 0, RATES.length - 1)]; sync(); };
+    const slower = button("−", () => shift(-1)), pace = h$("output", "", tempo), faster = button("+", () => shift(1));
+    slower.setAttribute("aria-label", "Slower"); faster.setAttribute("aria-label", "Faster");
+    tempo.append(slower, pace, faster);
+    const sync = () => {
+      const rest = held(), [from, to] = timed ? span() : [0, 0];
+      play.textContent = playing && !rest ? "Pause" : "Play"; play.setAttribute("aria-pressed", String(playing && !rest));
+      redo.classList.toggle("on", !!rest);
+      pace.textContent = `${speed}×`; slower.disabled = speed === RATES[0]; faster.disabled = speed === RATES.at(-1);
+      if (storyPace) storyPace.textContent = rest ? "■ finished" : `${playing ? "▶" : "❚❚"} ${seconds(to - from, to - from, spec.timeUnit)} over ${show((to - from) / tempoOf() / speed)} s`;
+    };
+    const values = () => Object.fromEntries(Object.keys(params).map((id) => [id, s[id]]));
+
+    // A timed scene plays its step's part of the run, then stops there. A step's event lasts the same
+    // real time whether it takes a microsecond or an hour.
+    function span() {
+      const end = lengthOf(s), shown = steps[step]?.play;
+      return shown && shown[0] < end ? [shown[0], Math.min(shown[1], end)] : [0, end];
+    }
+    const tempoOf = () => { const [from, to] = span(), st = steps[step]; return st?.takes ? (to - from) / st.takes : st?.play ? (to - from) / 3 : timeScale; };
+    const held = () => timed && ready && s.t >= span()[1] - lengthOf(s) * 1e-9;
+
+    // The run is integrated on fixed times, finer inside events, so replays at any speed match the plotted curve.
+    let ticks_ = [0], tick = 0, head = 0;
+    const windows = () => steps.filter((st) => st.play).map((st) => ({ from: st.play[0], to: st.play[1], real: st.takes || 3 }));
+    function layTicks() {
+      const end = lengthOf(s), list = windows().map((w) => ({ ...w, to: Math.min(w.to, end) })).filter((w) => w.from < w.to);
+      const edges = [...new Set([0, end, ...list.flatMap((w) => [w.from, w.to])])].sort((x, y) => x - y);
+      ticks_ = [0];
+      for (let i = 1; i < edges.length; i++) {
+        const from = edges[i - 1], size = edges[i] - from, inside = list.filter((w) => w.from <= from && w.to >= edges[i]);
+        const n = Math.max(1, Math.ceil(size / Math.min(timeScale / 240, ...inside.map((w) => (w.to - w.from) / w.real / 240)) - 1e-6));
+        for (let k = 1; k <= n; k++) ticks_.push(k === n ? edges[i] : from + (size * k) / n);
+      }
+      const dense = list.map((w) => ({ ...w, gap: (w.to - w.from) / 300 }));
+      sampling = (t) => Math.min(end / 600, ...dense.filter((w) => t >= w.from - w.gap && t <= w.to + w.gap).map((w) => w.gap)) * 0.999;
+    }
+    let sampling = () => 0;
+    function seek(time) {
+      head = time;
+      for (const slack = lengthOf(s) * 1e-9; tick + 1 < ticks_.length && ticks_[tick + 1] <= time + slack;) { tick++; run(s, ticks_[tick] - s.t); s.t = ticks_[tick]; }
+    }
+    // Without motion, a step shows the end of its event at once; pressing Play still plays it.
+    function replay(fromStart = !reduced) {
       restart();
-      for (const until = span()[reduced ? 1 : 0]; s.t < until - 1e-9;) { run(s, Math.min(timeScale / 60, until - s.t)); record(); }
+      if (!halted) attempt(() => seek(span()[fromStart ? 0 : 1]));
       refresh(0, true); sync();
+    }
+    function attempt(act) {
+      try { act(); } catch (error) { report("error", "update", `threw ${error.message}`); halted = true; }
+      const bad = Object.keys(s).find((key) => typeof s[key] === "number" && !Number.isFinite(s[key]));
+      if (bad) { report("error", `update: s.${bad}`, `became ${s[bad]} at t=${seconds(s.t, s.t)}; check for division by zero, or lower timeScale`); halted = true; }
+      if (halted) { playing = false; sync(); showErrors(); }
+      return !halted;
     }
     function restart() {
       halted = false;
-      s = fresh(Object.fromEntries(Object.keys(params).map((id) => [id, s[id]])));
-      run(s, 0); s.t = 0;
+      s = fresh(values());
+      tick = head = 0;
       plots.forEach((plot) => { plot.history = []; plot.lo = plot.hi = undefined; });
+      if (!attempt(() => { run(s, 0); s.t = 0; if (timed) { layTicks(); traceRun(); } })) return;
       record(); refresh(0, true);
     }
     function settle() { if (!ready) return; try { spec.update?.(s, 0); } catch (error) { report("error", "update", `threw ${error.message}`); } refresh(0, true); }
@@ -1221,15 +1451,12 @@
 
     function advance(real) {
       if (held()) return;
-      const n = 4, dt = Math.min(real * timeScale, timeline ? span()[1] - s.t : Infinity) / n;
-      for (let i = 0; i < n; i++) {
-        try { run(s, dt); } catch (error) { report("error", "update", `threw ${error.message}`); halted = true; }
-        const bad = Object.keys(s).find((key) => typeof s[key] === "number" && !Number.isFinite(s[key]));
-        if (bad) { report("error", `update: s.${bad}`, `became ${s[bad]} at t=${seconds(s.t, s.t)}; check for division by zero, or lower timeScale`); halted = true; }
-        if (halted) { playing = false; sync(); showErrors(); return; }
+      if (timed) {
+        if (attempt(() => seek(Math.min(span()[1], head + real * tempoOf()))) && held()) { paint(0, true); drawCharts(); sync(); }
+        return;
       }
+      for (let i = 0; i < 4; i++) if (!attempt(() => run(s, (real * timeScale) / 4))) return;
       record();
-      if (held()) sync();
     }
     let last = null, drawn = 0, told = 0;
     function frame(now) {
@@ -1240,18 +1467,22 @@
         setParam(id, tween.from + (tween.to - tween.from) * (1 - (1 - tween.at) ** 3));
         if (tween.at === 1) tweens.delete(id);
       }
-      if (playing) {
+      const moving = moved < 1;
+      if (moving) moveCamera(real);
+      if (playing && !held()) {
         clock += real * speed;
-        advance(real * speed);
-        paint(real * speed);
-        if (now - drawn > (timeline ? 30 : 50)) { drawn = now; drawCharts(); }
+        // An event waits until the camera has arrived.
+        if (!moving || !timed) advance(real * speed);
+        if (!held()) paint(real * speed);
+        if (now - drawn > (timed ? 30 : 50)) { drawn = now; drawCharts(); }
       }
+      if (moving || plots.some((plot) => plot.moving && !(playing && !held()))) drawCharts();
       if (now - told > 500) { told = now; tell(); }
       requestAnimationFrame(frame);
     }
     function tell() {
       const values = Object.fromEntries(Object.entries(s).filter(([, v]) => ["number", "string", "boolean"].includes(typeof v)).slice(0, 40).map(([k, v]) => [k, typeof v === "number" ? +v.toPrecision(4) : v]));
-      if (step >= 0) values.step = steps[step].title;
+      if (step >= 0) values.step = plain(steps[step].title);
       window.dm.state(values);
     }
     addEventListener("keydown", (event) => {
@@ -1264,9 +1495,10 @@
     });
 
     // -- self-audit, run by `presentation.py check` ---------------------------------
+    const tinted = (path, c) => { if (c && !isColour(c)) report("error", path, `"${c}" is not a colour; use ${Object.keys(COLORS).join(", ")}`); };
     function outputs(state) {
       const out = [];
-      const take = (path, v, ...rest) => { if (typeof v === "function") { const r = ev(path, v, state, ...rest); out.push(typeof r === "number" ? +r.toPrecision(4) : r); } };
+      const take = (path, v, ...rest) => { if (typeof v === "function") { const r = ev(path, v, state, ...rest); if (path.endsWith(".color")) tinted(path, r); out.push(typeof r === "number" ? +r.toPrecision(4) : r); } };
       for (const { id, p } of parts) for (const key of ["value", "temp", "rate", "level", "on", "alert", "color", "values", "mark", "current"]) take(`parts.${id}.${key}`, p[key]);
       for (const { id, p } of parts) if (circuit && p.secondary) take(`parts.${id}.secondary.current`, p.secondary.current);
       links.forEach((l, i) => ["value", "rate", "temp", "color"].forEach((key) => take(`links[${i}].${key}`, l[key])));
@@ -1275,6 +1507,9 @@
     }
     function audit() {
       const warn = (path, message) => report("warning", path, message);
+      const fixed = (path, c) => { if (typeof c === "string") tinted(path, c); };
+      parts.forEach(({ id, p }) => fixed(`parts.${id}.color`, p.color));
+      links.forEach((l, i) => fixed(`links[${i}].color`, l.color));
       const names = new Set();
       const probe = (state) => new Proxy(state, { get(target, key) {
         if (typeof key === "string" && !(key in target) && key !== "toJSON") names.add(key);
@@ -1286,10 +1521,10 @@
         const guess = nearest(key, Object.keys(probed));
         report("error", `s.${key}`, `is read but never set${guess ? `; did you mean s.${guess}?` : ""} Available: ${Object.keys(probed).join(", ")}`);
       }
-      const clashes = new Map(), worst = new Map(), longText = new Map(), moving = new Set();
+      const clashes = new Map(), worst = new Map(), longText = new Map(), moving = new Set(), flat = new Map();
       const simulate = (values, where) => {
         const state = fresh(values);
-        const trail = [], real = timeline ? state.plan.end / timeScale : 20, ranges = charts.map(() => ({}));
+        const trail = [], real = timed ? lengthOf(state) / timeScale : 20, ranges = charts.map(() => ({}));
         if (timeline) trail.push(JSON.stringify(state.plan.list));
         for (let i = 0; i < real * 60; i++) {
           for (let n = 0; n < 4; n++) run(state, timeScale / 240);
@@ -1318,6 +1553,12 @@
           }
         }
         ranges.forEach((r, n) => Object.entries(r).forEach(([name, [lo, hi]]) => { if (hi - lo > 1e-9 * Math.max(1, Math.abs(hi))) moving.add(`${n}/${name}`); }));
+        // A series that moves, but by less than about a line's width on its chart.
+        ranges.forEach((r, n) => {
+          const all = Object.values(r), hi = Math.max(...all.map((v) => v[1])), lo = Math.min(...all.map((v) => v[0]));
+          const span = hi - lo + 2 * Math.max((hi - lo) * 0.12, Math.abs(hi) * 0.02);
+          for (const [name, v] of Object.entries(r)) { const key = `charts[${n}].series["${name}"]`; flat.set(key, Math.max(flat.get(key) || 0, (v[1] - v[0]) / span || 0)); }
+        });
         return trail.join("|");
       };
       try {
@@ -1335,8 +1576,10 @@
         }
       } catch (error) { report("error", "update", `threw ${error.message}`); }
       const columns = Math.max(0, ...Object.values(grid).map((a) => a[0])) + 1;
-      if (columns > 5) warn("parts", `${columns} columns are too narrow to read; use at most 5 and add rows`);
-      if (parts.length > 10) warn("parts", `${parts.length} parts are hard to follow; split into two scenes of at most 10`);
+      // Steps that zoom in on their focus keep a larger drawing readable.
+      const [wide, many] = steps.filter((st) => st.focus?.length).length > 1 ? [7, 14] : [5, 10];
+      if (columns > wide) warn("parts", `${columns} columns are too narrow to read; use at most ${wide} and add rows`);
+      if (parts.length > many) warn("parts", `${parts.length} parts are hard to follow; split into two scenes of at most ${many}`);
       for (const part of parts) {
         if (part.label.clipped) warn(`parts.${part.id}.label`, `"${part.p.label}" is cut off; use at most 2 lines of 14 characters`);
         if (part.sub.clipped) warn(`parts.${part.id}.sub`, `"${part.p.sub}" is cut off; move the detail to info`);
@@ -1349,10 +1592,13 @@
       for (const [path, w] of worst) warn(path, w.message);
       for (const [id, message] of longText) warn(`parts.${id}.value`, message);
       charts.forEach((c, i) => { if (!c.x && !Object.keys(c.series).some((n) => moving.has(`${i}/${n}`))) warn(`charts[${i}]`, "stays a flat line over time; plot something update changes gradually, or use x: [min, max] for a relationship"); });
+      for (const [path, share] of flat) if (share > 1e-9 && share < 0.02) warn(path, `changes by only ${show(share * 100)}% of the chart's height, so the reader sees a flat line; check that the model's constants match the unit of s.t${spec.timeUnit ? ` (${spec.timeUnit})` : ""}, or give it its own chart`);
       for (const name of asked) if (!planned.has(name)) report("error", `s.got/s.sent("${name}")`, `no message has that id or label. Messages: ${[...planned].join(", ")}`);
+      charts.forEach((c, i) => { if (c.window && timed) warn(`charts[${i}].window`, "does nothing here, since the plots show the whole run and zoom into each step's play; delete it"); });
       steps.forEach((st, i) => {
+        if (st.play && timeline && st.play[0] >= plan({ ...defaults, ...st.set }).end) warn(`steps[${i}].play`, "starts after the last message has arrived");
         const same = i && JSON.stringify([st.focus, st.set, st.play]) === JSON.stringify([steps[i - 1].focus, steps[i - 1].set, steps[i - 1].play]);
-        if (i && (same || (!st.focus?.length && !Object.keys(st.set || {}).length && !st.play))) warn(`steps[${i}]`, `changes nothing on the stage; add focus${Object.keys(params).length ? ", set" : ""}${timeline ? ", play: [from, to]" : ""} so the reader sees what the text says`);
+        if (i && (same || (!st.focus?.length && !Object.keys(st.set || {}).length && !st.play))) warn(`steps[${i}]`, `changes nothing on the stage; add focus${Object.keys(params).length ? ", set" : ""}${spec.update || timeline ? ", play: [from, to]" : ""} so the reader sees what the text says`);
       });
       const live = (x, keys) => keys.some((key) => typeof x[key] === "function");
       if (!Object.keys(params).length) warn("params", "nothing for the reader to change; add 1 to 4 parameters that show cause and effect");
@@ -1366,22 +1612,31 @@
         if (walked.length >= 3 && walked.every((k, i) => !i || k > walked[i - 1])) warn(`params.${id}`, `the steps walk through its options in order, so it is a slide show of a sequence; delete it and let time run: ${parts.length > 1 ? "use messages for events between parts, with play: [from, to] per step, or " : ""}change state gradually in update from s.t and plot it in charts. If the options are real alternatives, let the steps compare only two`);
       }
       if (parts.length === 1 && parts[0].p.kind !== "cells" && !charts.length) warn("parts", "one part alone shows no cause and effect; add what acts on it with links, or a chart of what changes");
-      const vague = circuit ? [] : parts.filter((p) => ["process", "box"].includes(p.p.kind || "box"));
-      if (parts.length > 1 && vague.length === parts.length) warn("parts", "every part has the same generic symbol; choose kinds that show what each one is, e.g. server, user, database, queue, controller");
+      for (const { id, p } of circuit ? [] : parts) {
+        const named = NAMES[p.kind], words = [p.label ?? id, p.sub, p.info].filter(Boolean).join(" ");
+        if (named && !named.test(words)) warn(`parts.${id}.kind`, `draws a ${p.kind}, but nothing in "${plain(words)}" says it is one; delete kind to show a plain block, or name the ${p.kind} in label, sub or info`);
+      }
       const long = [...planned].length ? s.plan.list.filter((m) => m.label.length > 16) : [];
       if (s.plan?.list.length > 3 && long.length) warn("messages", `long labels crowd the timeline: ${[...new Set(long.map((m) => `"${m.label}"`))].slice(0, 3).join(", ")}; use at most 16 characters and explain in the step text`);
       if (!steps.length) warn("steps", "no guided steps; add 3 to 5 that each isolate one idea");
       return problems;
     }
     // A deterministic jump forward, so checks and screenshots show developed behaviour.
-    function skip(real) { if (timeline) real = Math.min(real, (0.6 * (span()[1] - span()[0])) / timeScale); for (let i = 0; i < real * 30; i++) { clock += 1 / 30; advance(1 / 30); paint(1 / 30); } plots.forEach((p) => { p.lo = p.hi = undefined; }); refresh(0); }
+    function skip(real) {
+      for (const [id, tween] of tweens) setParam(id, tween.to);
+      tweens.clear();
+      moved = 1; look = aim; applyCamera();
+      if (timed) { const [from, to] = span(); clock += real; if (s.t < mix(from, to, 0.6)) seek(mix(from, to, 0.6)); }
+      else for (let i = 0; i < real * 30; i++) { clock += 1 / 30; advance(1 / 30); paint(1 / 30); }
+      refresh(0, true);
+    }
 
     sync();
     if (story) goto(0);
-    s = fresh(Object.fromEntries(Object.keys(params).map((id) => [id, s[id]])));
+    s = fresh(values());
     run(s, 0); s.t = 0;
     layout(); ready = true;
-    if (timeline) replay(); else { record(); drawCharts(); }
+    if (timed) replay(); else { record(); drawCharts(); }
     let size = "";
     new ResizeObserver(() => requestAnimationFrame(() => {
       const expanded = document.body.classList.contains("fullscreen") && !document.body.classList.contains("flow");
@@ -1390,7 +1645,7 @@
       drawCharts();
     })).observe(stage);
     if (fatal()) showErrors();
-    Object.assign(window.__scene, { audit, skip, goto: story ? goto : null });
+    Object.assign(window.__scene, { audit, skip, goto: story ? goto : null, steps: steps.length });
     Object.defineProperty(window.__scene, "state", { get: () => s });
     requestAnimationFrame(frame);
   }

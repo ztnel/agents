@@ -426,7 +426,7 @@ function loadMermaid() {
     script.onerror = () => reject(new Error("Mermaid could not be loaded"));
     document.head.append(script);
   });
-  return mermaidReady ??= load("/mermaid.min.js").then(() => load("/mermaid-view.js")).catch((exc) => { mermaidReady = null; throw exc; });
+  return mermaidReady ??= load("/mermaid.min.js").then(() => load("/math-text.js")).then(() => load("/mermaid-view.js")).catch((exc) => { mermaidReady = null; throw exc; });
 }
 
 async function drawDiagrams(part, top) {
@@ -476,6 +476,7 @@ function selectPart(label) {
 
 // -- fullscreen ----------------------------------------------------------------
 // The figure covers the document, not the annotation panel or status line, so it can be annotated.
+const DRAWING = ":scope > :is(svg, img)";
 let expandedDiagram = null; // {figure, placeholder, blocked, view: {k, x, y}}
 
 const figureKey = (figure) => `${figure.className.match(/u-\w+/)?.[0]} ${figure.matches("figure") && figure.querySelector("figcaption")?.textContent}`;
@@ -487,7 +488,7 @@ function closeExpandedDiagram(focus = true) {
   figure.removeAttribute("role");
   figure.removeAttribute("aria-label");
   figure.classList.remove("expanded-diagram");
-  const svg = figure.querySelector(":scope > svg");
+  const svg = figure.querySelector(DRAWING);
   if (svg) svg.style.transform = "";
   placeholder.remove();
   document.body.classList.remove("figure-open");
@@ -523,7 +524,7 @@ function expandDiagram(figure) {
 
 new ResizeObserver(([entry]) => document.body.style.setProperty("--status-h", `${entry.target.offsetHeight}px`)).observe($("statusline"));
 
-const expandedSvg = () => expandedDiagram?.figure.querySelector(":scope > svg");
+const expandedSvg = () => expandedDiagram?.figure.querySelector(DRAWING);
 
 // The drawing's box before zoom and pan.
 function viewBase() {
@@ -971,8 +972,47 @@ function rowRanges(a, b) {
   return ranges.filter(Boolean);
 }
 
+// How each shape and text of the selected part is painted; see style.css.
+const PICKED = ["pick-fill", "pick-ring", "pick-line", "pick-ink", "pick-word", "pick-glow"];
+const visible = (paint) => paint !== "none" && !/^rgba\(.*, 0\)$/.test(paint);
+
+// A block with its own text is filled and its text turns dark. A shape that holds other parts, or
+// whose text is not its own, keeps a dark fill so that everything on it stays readable. A line thickens.
+function highlight(nodes) {
+  const svg = nodes[0].closest("svg"), inside = (selector) => nodes.flatMap((node) => [node, ...node.querySelectorAll("*")])
+    .filter((node) => node.matches(selector) && !node.closest("defs, marker, .hit"));
+  for (const node of nodes) node.classList.add("element");
+  const bodies = [], lines = [];
+  for (const node of inside("rect, circle, ellipse, polygon, polyline, path, line")) {
+    const style = getComputedStyle(node), box = node.getBoundingClientRect();
+    if (node.localName !== "line" && visible(style.fill)) bodies.push({ node, box, area: box.width * box.height });
+    else if (visible(style.stroke)) lines.push(node);
+  }
+  const over = (box, node) => {
+    const b = node.getBoundingClientRect(), x = b.x + b.width / 2, y = b.y + b.height / 2;
+    return b.width > 0 && x > box.left && x < box.right && y > box.top && y < box.bottom;
+  };
+  const holds = (a, b) => b.width + b.height > 0 && b.width * b.height < a.width * a.height * 0.95
+    && b.left >= a.left - 2 && b.right <= a.right + 2 && b.top >= a.top - 2 && b.bottom <= a.bottom + 2;
+  const words = inside("text"), main = bodies.sort((a, b) => b.area - a.area)[0];
+  const other = main && [...svg.querySelectorAll("[data-label]")].some((node) => holds(main.box, node.getBoundingClientRect())
+    && !node.closest(".hit") && !nodes.some((own) => own.contains(node) || node.contains(own)));
+  const filled = main && !other && words.some((word) => over(main.box, word));
+  const solid = filled ? bodies.filter((body) => body === main || words.some((word) => over(body.box, word))) : [];
+  for (const { node } of solid) node.classList.add("pick-fill");
+  if (main && !filled) main.node.classList.add("pick-ring");
+  // An arrow runs outside its label; the rules inside a block belong to the block.
+  for (const node of lines) {
+    const within = main && holds(main.box, node.getBoundingClientRect());
+    if (!within) node.classList.add("pick-line");
+  }
+  for (const word of words) word.classList.add(solid.some(({ box }) => over(box, word)) ? "pick-ink" : main && !filled ? "pick-glow" : "pick-word");
+  if (!main && !lines.length && !words.length) for (const node of nodes) node.classList.add("pick-glow");
+}
+
 function renderCursor(scroll = true) {
   for (const node of doc.querySelectorAll(".cursor, .visual, .element")) node.classList.remove("cursor", "visual", "element", "no-char");
+  for (const node of doc.querySelectorAll(PICKED.map((name) => `.${name}`).join())) node.classList.remove(...PICKED);
   const unit = units[cursor];
   if (expandedDiagram && expandedDiagram.figure !== unit) closeExpandedDiagram(false);
   let selected = [];
@@ -985,7 +1025,7 @@ function renderCursor(scroll = true) {
       if (visual === "char") selected = [charRange(a, b)];
     }
     const part = labelled()[element];
-    if (part) for (const node of partNodes(cursor, part.dataset.label)) node.classList.add("element");
+    if (part) highlight(partNodes(cursor, part.dataset.label));
     if (scroll) reveal();
   }
   paint("dm-visual", selected);

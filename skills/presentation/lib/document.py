@@ -8,6 +8,7 @@ agent edits, and a quote of the unit text lets the anchor follow later revisions
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import html
 import re
@@ -15,7 +16,7 @@ from dataclasses import dataclass, field
 from collections.abc import Callable
 from pathlib import Path
 
-from latex import to_mathml
+from latex import END, SUB, SUP, to_mathml, to_text
 
 FIGURE = re.compile(r'<figure class="u u-(?:widget|diagram)" data-u="(\d+)".*?</figure>', re.S)
 #: A file holding one Mermaid diagram and nothing else.
@@ -34,12 +35,21 @@ SVG_JS_URL = re.compile(r"(href\s*=\s*[\"']?)\s*javascript:[^\"'\s>]*", re.I)
 SVG_TEXT = re.compile(r"<text\b[^>]*>(.*?)</text\s*>", re.I | re.S)
 DISPLAY_MATH = re.compile(r"\$\$(.+?)\$\$")
 INLINE_MATH = re.compile(r"(?<![\\\w$])\$(?=\S)((?:\\.|[^$\\])+?)(?<=\S)\$(?![\w$])")
+#: Strings in a scene, after its comments, where an apostrophe opens nothing; `${…}` is code, not maths.
+SCENE_STRING = re.compile(r'''//[^\n]*|/\*.*?\*/|("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`)''', re.S)
+TEMPLATE_CODE = re.compile(r"(\$\{[^{}]*\})")
 LABEL = re.compile(r"data-label\s*=\s*(\"([^\"]*)\"|'([^']*)')")
 SOURCE_REF = re.compile(r"\[\^([1-9]\d*)\]")
 SOURCE_DEF = re.compile(r"^\[\^([1-9]\d*)\]:\s*(.+)$")
 #: Trailing Markdown comment naming the models that wrote a saved document; other renderers hide it.
 AUTHORS = re.compile(r"\n*^\[//\]: # \(authors: ([^()\n]*)\)\s*\Z", re.M)
 CLAIM = re.compile(r"\[!(verified|derived|assumed)\]")
+#: An image alone on its line, optionally followed by citations and claim badges.
+IMAGE = re.compile(r"^!\[(.*?)\]\((?:<([^>]+)>|([^)\s]+))\)\s*((?:\[[!^][^\]]+\]\s*)*)$")
+IMAGE_SRC = re.compile(r'<img src="/image/([0-9a-f]+)"')
+IMAGE_TYPES = ((b"\x89PNG\r\n\x1a\n", "image/png"), (b"GIF87a", "image/gif"), (b"GIF89a", "image/gif"),
+               (b"\xff\xd8\xff", "image/jpeg"))
+MAX_IMAGE = 32 * 1024 * 1024
 
 
 @dataclass
@@ -66,6 +76,8 @@ class Rendered:
     html: str
     units: list[Unit]
     widgets: dict[str, str] = field(default_factory=dict)  # key -> agent-authored HTML, served sandboxed
+    images: dict[str, tuple[str, bytes]] = field(default_factory=dict)  # key -> media type and content
+    files: dict[Path, int] = field(default_factory=dict)  # image file -> its mtime when read
 
 
 def inline(text: str, cite: Callable[[str], str] | None = None,
@@ -104,6 +116,56 @@ def inline(text: str, cite: Callable[[str], str] | None = None,
 
 
 
+def figure_math(text: str) -> str:
+    """Put each `$…$` in a figure's text on one line, since a drawing cannot hold MathML."""
+    # Authors double the backslash as they would in a scene's string; one line has no use for LaTeX's `\\` break.
+    def swap(match: re.Match) -> str:
+        return to_text(match.group(1).replace("\\\\", "\\"))
+    return INLINE_MATH.sub(swap, DISPLAY_MATH.sub(swap, text))
+
+
+def scene_math(source: str) -> str:
+    """`figure_math` inside a scene's strings, where a backslash is normally doubled."""
+    def string(match: re.Match) -> str:
+        body = match.group(1)
+        if not body or "$" not in body:
+            return match.group(0)
+        pieces = TEMPLATE_CODE.split(body) if body[0] == "`" else [body]
+        return "".join(piece if piece.startswith("${") else convert(piece) for piece in pieces)
+
+    def convert(piece: str) -> str:
+        def swap(match: re.Match) -> str:
+            text = to_text(match.group(1).replace("\\\\", "\\"))
+            return re.sub(r"[\\\"'`]", lambda m: "\\" + m.group(0), text)
+        return INLINE_MATH.sub(swap, DISPLAY_MATH.sub(swap, piece))
+
+    return SCENE_STRING.sub(string, source)
+
+
+def svg_math(source: str) -> str:
+    """`figure_math` inside an SVG's `<text>`, drawn with `<tspan>`."""
+    def spans(text: str) -> str:
+        out, offset, script = [], 0.0, ""
+        for run in re.split(f"([{SUB}{SUP}{END}])", text):
+            if run in (SUB, SUP, END) and run:
+                script = "" if run == END else run
+            elif run:
+                wanted = {SUB: 0.25, SUP: -0.38}.get(script, 0.0)
+                size = ' style="font-size:.75em"' if script else ""
+                shift = f' dy="{(wanted - offset) / (0.75 if script else 1):.3f}em"' if wanted != offset else ""
+                out.append(f"<tspan{size}{shift}>{run}</tspan>" if size or shift else run)
+                offset = wanted
+        return "".join(out)
+
+    def text(match: re.Match) -> str:
+        start, end = match.start(1) - match.start(), match.end(1) - match.start()
+        body = "".join(piece if piece.startswith("<") else spans(html.escape(figure_math(html.unescape(piece)), quote=False)) if "$" in piece else piece
+                       for piece in re.split(r"(<[^>]*>)", match.group(1)))
+        return match.group(0)[:start] + body + match.group(0)[end:]
+
+    return SVG_TEXT.sub(text, source)
+
+
 def plain(body_html: str) -> str:
     """Unit text for search and anchor quotes: the rendered text, spaces collapsed."""
     return " ".join(html.unescape(re.sub(r"<[^>]*>", "", body_html)).split())
@@ -117,8 +179,11 @@ def sanitize_svg(source: str) -> str:
 
 
 class _Builder:
-    def __init__(self, lines: list[str]) -> None:
+    def __init__(self, lines: list[str], base: Path | None = None) -> None:
         self.lines = lines
+        self.base = base or Path.cwd()
+        self.images: dict[str, tuple[str, bytes]] = {}
+        self.files: dict[Path, int] = {}
         self.out: list[str] = []
         self.units: list[Unit] = []
         self.widgets: dict[str, str] = {}
@@ -165,8 +230,37 @@ class _Builder:
     def mermaid(self, line: int, source: str, caption: str = "", marks: str = "") -> str:
         """A diagram the page draws, so it alone knows the names of the parts."""
         shown = f"<figcaption>{html.escape(caption)}{marks}</figcaption>" if caption or marks else ""
-        return self.unit(line, "diagram", f'<pre class="mermaid-source" hidden>{html.escape(source)}</pre>{shown}',
+        return self.unit(line, "diagram", f'<pre class="mermaid-source" hidden>{html.escape(figure_math(source))}</pre>{shown}',
                          "figure", ' data-mermaid="pending"', None, f"[mermaid] {caption or 'diagram'}")
+
+
+    def image(self, line: int, match: re.Match) -> str:
+        """A local image, embedded by content so a changed file changes the page."""
+        caption, target, info = match[1].strip(), match[2] or match[3], match[4]
+        if re.match(r"[a-z][a-z0-9+.-]+:", target, re.I):
+            raise ValueError(f"image on line {line} must be a local file, not {target}")
+        path = (self.base / Path(target).expanduser()).resolve()
+        try:
+            mtime, data = path.stat().st_mtime_ns, path.read_bytes()
+        except OSError as exc:
+            raise ValueError(f"image on line {line} cannot be read: {path} ({exc.strerror})") from None
+        kind = next((kind for magic, kind in IMAGE_TYPES if data.startswith(magic)), None)
+        if not kind:
+            raise ValueError(f"image on line {line} is not a PNG, GIF or JPEG file: {path}")
+        if len(data) > MAX_IMAGE:
+            raise ValueError(f"image on line {line} is over {MAX_IMAGE >> 20} MB: {path}")
+        key = hashlib.sha256(data).hexdigest()[:32]
+        self.images[key] = (kind, data)
+        self.files[path] = mtime
+        # The size, known up front, keeps the page from jumping while the image loads.
+        size = {"image/png": lambda: (int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")),
+                "image/gif": lambda: (int.from_bytes(data[6:8], "little"), int.from_bytes(data[8:10], "little"))}.get(kind)
+        dimensions = ' width="{}" height="{}"'.format(*size()) if size else ""
+        refs = SOURCE_REF.findall(info)
+        marks = "".join(self.claim(status, refs) for status in CLAIM.findall(info)) + "".join(map(self.cite, refs))
+        shown = f"<figcaption>{html.escape(caption)}{marks}</figcaption>" if caption or marks else ""
+        return self.unit(line, "diagram", f'<img src="/image/{key}" alt="{html.escape(caption)}"{dimensions} draggable="false">{shown}',
+                         "figure", text=f"[image] {caption or path.name}")
 
 
 def split_authors(source: str) -> tuple[str, list[str]]:
@@ -180,16 +274,64 @@ def split_authors(source: str) -> tuple[str, list[str]]:
 def render_file(path: Path, source: str) -> Rendered:
     """Render a document by its type: one Mermaid diagram, or Markdown."""
     if path.suffix.lower() not in MERMAID_SUFFIXES:
-        return render(source)
+        return render(source, path.parent)
     b = _Builder([])
     return Rendered(path.name, b.mermaid(1, source), b.units)
 
 
-def render(source: str) -> Rendered:
-    """Render the supported Markdown subset to HTML plus its ordered unit list."""
+RAW_MATH = re.compile(r"\$(?=[^$\s])[^$\n]*?(?:[_^]\{|\\[A-Za-z])[^$\n]*?(?<=\S)\$")
+
+
+def raw_math(source: str) -> list[str]:
+    """Name LaTeX that prints as typed because it sits in inline code or a plain code block."""
+    found, marker, plain, start = [], "", False, 0
+    for number, line in enumerate(source.splitlines(), 1):
+        stripped = line.strip()
+        if marker:
+            if stripped.startswith(marker):
+                marker = ""
+            elif plain and (hit := RAW_MATH.search(line)):
+                found.append(f"line {number}: {hit.group()} prints as typed inside the code block opened on line {start}; "
+                             "write it as text, a ```math block, or a ```scene block if it describes something that moves")
+                plain = False
+        elif fence := FENCE.match(stripped):
+            marker, start = fence.group(1), number
+            plain = fence.group(2).lower() in ("", "text", "txt", "plain", "plaintext")
+        else:
+            found += [f"line {number}: {hit.group()} prints as typed inside `code`; remove the backticks"
+                      for code in re.findall(r"`([^`]+)`", line) if (hit := RAW_MATH.search(code))]
+    return found
+
+
+PROMISE = re.compile(r"^#+\s.*\b(?:animat(?:ed|ion|ions)|scene)\b", re.IGNORECASE)
+MOVES = re.compile(r"^\s*(?:`{3,}|~{3,})(?:scene|widget)\b|<animate|<set\b|!\[.*\.gif\b", re.IGNORECASE | re.MULTILINE)
+
+
+def missing_animation(source: str) -> list[str]:
+    """Name a heading that promises an animation on a page where nothing moves."""
+    if MOVES.search(source):
+        return []
+    marker = ""
+    for number, line in enumerate(source.splitlines(), 1):
+        stripped = line.strip()
+        if marker:
+            marker = "" if stripped.startswith(marker) else marker
+        elif fence := FENCE.match(stripped):
+            marker = fence.group(1)
+        elif PROMISE.match(stripped):
+            return [f"line {number}: \"{stripped.lstrip('# ')}\" promises an animation, but nothing on this page moves; "
+                    f"write a ```scene block, starting from an example in {Path(__file__).resolve().parents[1] / 'references' / 'scene.md'}"]
+    return []
+
+
+def render(source: str, base: Path | None = None) -> Rendered:
+    """Render the supported Markdown subset to HTML plus its ordered unit list.
+
+    Image paths are relative to *base*, the document's directory.
+    """
     source = split_authors(source.replace("\r\n", "\n").replace("\r", "\n"))[0]
     lines = source.split("\n")
-    b = _Builder(lines)
+    b = _Builder(lines, base)
     # Collect definitions outside literal blocks before rendering references.
     i = 0
     while i < len(lines):
@@ -245,7 +387,7 @@ def render(source: str) -> Rendered:
             elif lang in WIDGET_LANGS:
                 source = "\n".join(body)
                 if lang == "scene":
-                    spec = source.rstrip().rstrip(";")
+                    spec = scene_math(source).rstrip().rstrip(";")
                     call = spec.lstrip().startswith("dm.scene(")
                     source = f"<script>\n{spec}\n</script>" if call else f"<script>dm.scene(\n{spec}\n)</script>"
                 key = hashlib.sha256(source.encode()).hexdigest()[:16]
@@ -259,7 +401,7 @@ def render(source: str) -> Rendered:
                 caption = f"<figcaption>{name}{badges}{refs}</figcaption>" if info or badges else ""
                 b.out.append(b.unit(number, "widget", frame + caption, "figure", text=f"[{kind}] {caption_text or 'interactive'}"))
             elif lang == "svg":
-                svg = sanitize_svg("\n".join(body))
+                svg = svg_math(sanitize_svg("\n".join(body)))
                 labels = [html.unescape(m.group(2) if m.group(2) is not None else m.group(3))
                           for m in LABEL.finditer(svg)]
                 caption = next((lbl for lbl in labels if lbl), "diagram")
@@ -290,6 +432,10 @@ def render(source: str) -> Rendered:
         if stripped.startswith("$$"):
             i = _display_math(lines, i, b)
             continue
+        if image := IMAGE.match(stripped):
+            b.out.append(b.image(number, image))
+            i += 1
+            continue
         if RULE.match(stripped):
             b.out.append("<hr>")
             i += 1
@@ -316,7 +462,7 @@ def render(source: str) -> Rendered:
             i += 1
         b.out.append(f"<p>{' '.join(para)}</p>")
     b.bibliography()
-    return Rendered(title, "\n".join(b.out), b.units, b.widgets)
+    return Rendered(title, "\n".join(b.out), b.units, b.widgets, b.images, b.files)
 
 
 def figures(rendered: Rendered) -> list[tuple[Unit, str]]:
@@ -324,9 +470,17 @@ def figures(rendered: Rendered) -> list[tuple[Unit, str]]:
     return [(rendered.units[int(m.group(1))], m.group(0)) for m in FIGURE.finditer(rendered.html)]
 
 
+def embed_images(rendered: Rendered, markup: str) -> str:
+    """*markup* with its images inlined, for a renderer that has no server."""
+    def inlined(match: re.Match) -> str:
+        kind, data = rendered.images[match[1]]
+        return f'<img src="data:{kind};base64,{base64.b64encode(data).decode()}"'
+    return IMAGE_SRC.sub(inlined, markup)
+
+
 def _block_start(lines: list[str], i: int) -> bool:
     s = lines[i].strip()
-    return bool(FENCE.match(s) or HEADING.match(s) or s.startswith("$$") or RULE.match(s) or s.startswith(">")
+    return bool(FENCE.match(s) or HEADING.match(s) or IMAGE.match(s) or s.startswith("$$") or RULE.match(s) or s.startswith(">")
                 or ITEM.match(lines[i]) or SOURCE_DEF.match(s))
 
 

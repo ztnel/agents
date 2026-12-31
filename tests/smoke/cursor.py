@@ -148,6 +148,8 @@ def plugin_entries(terminal: Terminal, command: str, title: str, expected: set[s
         while not expected <= found and time.monotonic() < deadline:
             # Cursor title-cases server names.
             found |= {name.casefold() for name in PLUGIN_ENTRY.findall(terminal.text())}
+            # The menu shows ten rows at a time; Down scrolls it.
+            terminal.send("\x1b[B")
             if not terminal.read(0.2):
                 break
         if expected <= found:

@@ -54,6 +54,8 @@ main { display: flex; flex: 1; min-height: 0; position: relative; --panel-w: min
 #doc figure { margin: 1em 0; padding: 16px; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; text-align: center; display: block; }
 #doc figure svg { max-width: 100%; height: auto; color: var(--fg); }
 #doc figure.u-widget iframe { display: block; width: 100%; height: 200px; border: 0; background: transparent; color-scheme: dark; }
+#doc figure img { max-width: 100%; height: auto; border-radius: 4px; }
+#doc figure.expanded-diagram > img { object-fit: contain; }
 #doc figure figcaption { margin-top: 8px; color: var(--muted); font-size: 13px; }
 .diagram-controls { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
 .diagram-controls button { padding: 3px 12px; font-size: 12px; }
@@ -77,14 +79,14 @@ body.figure-open #marks { z-index: 4; }
   body.panel-open #doc figure.expanded-diagram { bottom: calc(var(--status-h, 32px) + 38dvh); }
   body.figure-open.panel-open #panel { top: auto; left: 6px; right: 6px; bottom: 6px; width: auto; height: calc(38dvh - 12px); }
 }
-#doc figure.expanded-diagram:has(> svg) { overflow: hidden; touch-action: none; padding-bottom: 0; gap: 0; }
-#doc figure.expanded-diagram > svg { transform-origin: 0 0; max-width: none !important; }
-#doc figure.expanded-diagram > svg,
+#doc figure.expanded-diagram:has(> :is(svg, img)) { overflow: hidden; touch-action: none; padding-bottom: 0; gap: 0; }
+#doc figure.expanded-diagram > :is(svg, img) { transform-origin: 0 0; max-width: none !important; }
+#doc figure.expanded-diagram > :is(svg, img),
 #doc figure.expanded-diagram > iframe { flex: 1 1 0; min-height: 0; width: 100%; }
-#doc figure.expanded-diagram > svg { height: 0; }
+#doc figure.expanded-diagram > :is(svg, img) { height: 0; }
 #doc figure.expanded-diagram > :is(figcaption, .diagram-controls, .diagram-sources) { flex-shrink: 0; margin: 0; }
 /* A zoomed drawing passes behind the caption and controls. */
-#doc figure.expanded-diagram > svg ~ :is(figcaption, .diagram-controls, .diagram-sources) { position: relative; z-index: 1; margin: 0 -16px; padding: 8px 16px; background: var(--panel); }
+#doc figure.expanded-diagram > :is(svg, img) ~ :is(figcaption, .diagram-controls, .diagram-sources) { position: relative; z-index: 1; margin: 0 -16px; padding: 8px 16px; background: var(--panel); }
 #doc figure.expanded-diagram .diagram-controls { position: sticky; bottom: 0; background: var(--panel); }
 #doc li { margin: .2em 0; }
 #doc .source-ref { display: inline-block; position: relative; top: -.45em; margin: 0 .12em; padding: 0 .1em; color: #859fbd; font: .72em/1 var(--mono); text-decoration: none; user-select: none; -webkit-user-select: none; }
@@ -125,12 +127,17 @@ figure.u.has-note { outline: 1px solid var(--green); }
 @keyframes cursor-blink { 50% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { [data-layer="dm-cursor"] > div { animation: none; } }
 #doc svg [data-label] { cursor: pointer; transition: filter 200ms ease-in-out; }
-#doc svg [data-label].element { filter: drop-shadow(0 0 4px var(--cyan)) drop-shadow(0 0 8px #39c5cf99); }
-#doc svg [data-label].element :is(rect, circle, ellipse, polygon, path, line), #doc svg :is(rect, circle, ellipse, polygon, path, line)[data-label].element { stroke: var(--cyan) !important; }
+@media screen {
+  #doc svg .pick-fill { fill: var(--cyan) !important; fill-opacity: 1 !important; stroke: #a5f3fa !important; stroke-width: 2px !important; }
+  #doc svg .pick-ring { fill: #12475a !important; stroke: #a5f3fa !important; stroke-width: 3px !important; }
+  #doc svg .pick-line { stroke: var(--cyan) !important; stroke-width: 4px !important; }
+  #doc svg .pick-ink, #doc svg .pick-ink * { fill: #06151a !important; font-weight: 700; }
+  #doc svg .pick-word, #doc svg .pick-word * { fill: #a5f3fa !important; font-weight: 700; }
+  #doc svg .pick-glow { filter: drop-shadow(0 0 4px var(--cyan)) drop-shadow(0 0 8px #39c5cf99); }
+}
 
 #doc svg [data-label].noted { filter: drop-shadow(0 0 3px var(--green)) drop-shadow(0 0 1px var(--green)); }
 #doc svg [data-label].focus-noted { filter: drop-shadow(0 0 3px var(--purple)) drop-shadow(0 0 1px var(--purple)); }
-#doc svg [data-label].noted.element { filter: drop-shadow(0 0 2px var(--green)) drop-shadow(0 0 6px var(--cyan)); }
 
 /* Mermaid: its own theme colours the drawing */
 .mermaid-bench { position: absolute; left: 0; top: 0; height: 0; overflow: hidden; visibility: hidden; }
@@ -256,7 +263,7 @@ button:hover { background: var(--border); }
   .u:not(figure) { background: none !important; }
   .u { box-shadow: none !important; text-decoration: none !important; outline: none !important; }
   .u[data-count]::after { display: none; }
-  #doc svg [data-label]:is(.element, .noted) { filter: none; }
+  #doc svg [data-label].noted { filter: none; }
   #doc figure.u-diagram > svg { outline: none !important; }
   #doc figure, #doc pre, #doc table, #doc tr, #doc h1, #doc h2, #doc h3 { break-inside: avoid; }
   #doc h1, #doc h2, #doc h3 { break-after: avoid; }

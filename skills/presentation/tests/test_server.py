@@ -152,6 +152,25 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(state["error"], "")
         self.assertIn('id="source-1"', state["html"])
 
+    def test_an_image_is_served_and_replaced_without_touching_the_document(self):
+        def served():
+            key = next(iter(self.srv.session.rendered.images))
+            with urllib.request.urlopen(f"{self.srv.origin}/image/{key}", timeout=10) as response:
+                return response.headers["Content-Type"], response.read()
+
+        shot = self.dir / "a.png"
+        first, second = (b"\x89PNG\r\n\x1a\n" + tail * 16 for tail in (b"a", b"bb"))
+        shot.write_bytes(first)
+        self.doc.write_text("# T\n\n![Shot](a.png)\n")
+        self.srv.session.reload()
+        self.assertEqual(served(), ("image/png", first))
+        shot.unlink()
+        self.srv.session.reload()
+        self.assertIn("cannot be read", self.srv.session.error)
+        shot.write_bytes(second)
+        self.srv.session.reload()
+        self.assertEqual((self.srv.session.error, served()), ("", ("image/png", second)))
+
     def test_widget_is_served_sandboxed(self):
         self.doc.write_text("# T\n\n```widget Duty\n<input id=\"D\"><script>go()</script>\n```\n")
         self.srv.session.mtime = None

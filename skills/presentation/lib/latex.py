@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import html
 import re
+import xml.etree.ElementTree as ET
 
 GREEK = {name: chr(code) for name, code in {
     "alpha": 0x3B1, "beta": 0x3B2, "gamma": 0x3B3, "delta": 0x3B4, "epsilon": 0x3F5, "varepsilon": 0x3B5,
@@ -407,3 +408,63 @@ def to_mathml(source: str, display: bool = False) -> str:
     """Return a ``<math>`` element for the LaTeX *source*."""
     mode = ' display="block"' if display else ""
     return f'<math{mode}>{to_mathml_body(source.strip())}</math>'
+
+
+#: Marks for the start of a subscript, of a superscript, and the end of either; `math-text.js` draws them.
+SUB, SUP, END = "\ue000", "\ue001", "\ue002"
+COMBINING = {"^": "\u0302", "‾": "\u0305", "→": "\u20d7", "˙": "\u0307", "¨": "\u0308", "~": "\u0303", "ˇ": "\u030c",
+             "˘": "\u0306", "_": "\u0332"}
+TIGHT = set("()[]{}|‖⟨⟩⌊⌋⌈⌉,;:.!/′'∂∑∏∐⋃⋂∫∬∭∮")
+NBSP = "\u00a0"
+
+
+def to_text(source: str) -> str:
+    """Return the LaTeX *source* on one line, for figure labels, where MathML cannot go."""
+    text = _linear(ET.fromstring(f"<math>{to_mathml_body(source.strip())}</math>"))
+    return re.sub(NBSP + "+", NBSP, text).strip(NBSP)
+
+
+def _script(mark: str, node: ET.Element) -> str:
+    return mark + re.sub(f"[{SUB}{SUP}{END}{NBSP}]", "", _linear(node)) + END
+
+
+def _group(node: ET.Element) -> str:
+    text = _linear(node)
+    single = re.fullmatch(rf"[\d.]+|√?\w[\u0300-\u036f\u20d7]?(?:[{SUB}{SUP}][^{END}]*{END})*", text)
+    return text if single else f"({text})"
+
+
+def _linear(node: ET.Element) -> str:
+    kids = list(node)
+    tag = node.tag
+    if tag == "mspace":
+        return NBSP if float(node.get("width", "0").removesuffix("em")) > 0.1 else ""
+    if tag == "mo":
+        symbol = node.text or ""
+        return symbol if not symbol or symbol in TIGHT or symbol == "\u0338" else f"{NBSP}{symbol}{NBSP}"
+    if tag == "mfrac":
+        top, bottom = map(_group, kids)
+        return f"{top}/{bottom}"
+    if tag == "msqrt":
+        return "√" + (_group(kids[0]) if len(kids) == 1 else f"({''.join(map(_linear, kids))})")
+    if tag == "mroot":
+        return _script(SUP, kids[1]) + "√" + _group(kids[0])
+    if tag in ("mover", "munder") and "true" in (node.get("accent"), node.get("accentunder")):
+        body = _linear(kids[0])
+        return body[:1] + COMBINING.get(kids[1].text or "", "") + body[1:]
+    if tag in ("msub", "munder"):
+        return _linear(kids[0]).strip(NBSP) + _script(SUB, kids[1])
+    if tag in ("msup", "mover"):
+        return _linear(kids[0]).strip(NBSP) + (_linear(kids[1]).strip(NBSP) if kids[1].text == "′" else _script(SUP, kids[1]))
+    if tag in ("msubsup", "munderover"):
+        return _linear(kids[0]).strip(NBSP) + _script(SUB, kids[1]) + _script(SUP, kids[2])
+    if tag == "mtable":
+        return ";\u00a0".join(",\u00a0".join(_linear(cell) for cell in row) for row in kids)
+    if kids:
+        parts = [_linear(kid) for kid in kids]
+        # A sign at the start, or after another operator, is unary.
+        for i, kid in enumerate(kids):
+            if kid.tag == "mo" and kid.text in "−-+±" and (not i or kids[i - 1].tag == "mo" and kids[i - 1].text not in ")]}|"):
+                parts[i] = kid.text
+        return "".join(parts)
+    return (node.text or "").replace(" ", NBSP)

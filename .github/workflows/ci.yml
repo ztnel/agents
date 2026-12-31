@@ -43,6 +43,7 @@ jobs:
         run: |
           node --test skills/presentation/tests/test_app.mjs skills/presentation/tests/test_schematic.mjs
           uv run --script skills/presentation/tests/test_browser.py
+          uv run --script skills/mockup/tests/test_capture.py
 
   smoke:
     # Discovery only: each host loads the plugin's skills and MCP servers, with no model calls.

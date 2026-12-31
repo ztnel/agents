@@ -8,7 +8,9 @@
 from __future__ import annotations
 
 import json
+import os
 import re
+import signal
 import sys
 from pathlib import Path
 
@@ -24,9 +26,17 @@ TEXT_AUDIT = """(root) => {
       const w = Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left), h = Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top);
       if (w > 3 && h > 4) out.push(`text "${a.t}" overlaps "${b.t}"`);
     });
-    if (a.r.height < 9) out.push(`text "${a.t}" renders under 9px tall and is hard to read`);
+    if (a.r.height < 9) out.push(`text "${a.t}" renders under 9px tall and is hard to read; the drawing is too wide, so keep its parts and lay it out top to bottom or in rows`);
   });
   return out.slice(0, 8);
+}"""
+
+# A name such as V_out is one letter and a subscript; longer names, like user_id, are code.
+MATH_AUDIT = """(root) => {
+  if (root.querySelector('svg[aria-roledescription="class"], svg[aria-roledescription="er"]')) return [];
+  const words = [...root.querySelectorAll('svg text, .scene-story-text > *, .scene-chart-title, .control label')].map((t) => t.textContent).join(' ');
+  return [...new Set(words.match(/(?<![\\w.])[A-Za-zα-ωΑ-Ω]_\\{?[A-Za-z0-9]+\\}?(?![\\w(])/g) || [])].slice(0, 8)
+    .map((t) => `"${t}" prints as typed; write $${t.replace(/_\\{?(\\w+)\\}?/, '_{$1}')}$ to draw the subscript`);
 }"""
 
 # Colours come from the author's style and classDef lines; the page's own theme always passes.
@@ -95,7 +105,17 @@ def check(payload: dict) -> list[dict]:
             context.route("**/*", serve)
             context.add_init_script("window.__errors = []; addEventListener('error', (e) => __errors.push({ message: e.message,"
                                     " line: e.filename.includes('/figure/') ? e.lineno : 0 }))")
+
+            def give_up(*_) -> None:
+                """A script that never yields blocks every browser call, so report from here and leave."""
+                results.append({"line": figure["line"], "kind": figure["kind"], "caption": figure["caption"], "warnings": [], "screenshots": {},
+                                "errors": [f"script: did not finish in {payload['limit']} s; look for an endless loop or far too many steps"]})
+                print(json.dumps(results), flush=True)
+                os._exit(0)
+
+            signal.signal(signal.SIGALRM, give_up)
             for figure in payload["figures"]:
+                signal.alarm(payload["limit"])
                 page = context.new_page()
                 found: list[dict] = []
                 add = lambda level, path, message: found.append({"level": level, "path": path, "message": message})  # noqa: E731
@@ -124,10 +144,20 @@ def check(payload: dict) -> list[dict]:
                     page.wait_for_timeout(700)
                 for message in page.evaluate(f"() => ({TEXT_AUDIT})(document.body)"):
                     add("warning", "layout", message)
+                if figure["kind"] in ("scene", "mermaid"):
+                    for message in page.evaluate(f"() => ({MATH_AUDIT})(document.body)"):
+                        add("warning", "math", message)
                 stem = f"line-{figure['line']}"
                 image = shots / f"{stem}.png"
                 page.screenshot(path=image, full_page=True)
                 shot = {"inline": str(image)}
+                if figure["kind"] == "scene" and not any(p["level"] == "error" for p in found):
+                    # Later steps zoom in on their focus and event, so each needs its own look.
+                    for step in range(1, page.evaluate("() => window.__scene.goto ? window.__scene.steps : 0")):
+                        page.evaluate("(step) => { window.__scene.goto(step); window.__scene.skip(3); }", step)
+                        page.wait_for_timeout(350)
+                        page.screenshot(path=shots / f"{stem}-step-{step + 1}.png", full_page=True)
+                        shot.setdefault("steps", []).append(str(shots / f"{stem}-step-{step + 1}.png"))
                 if figure["kind"] in ("scene", "mermaid") and not any(p["level"] == "error" for p in found):
                     page.set_viewport_size({"width": 1440, "height": 810})
                     page.evaluate("() => { document.body.classList.add('fullscreen');"
@@ -142,6 +172,7 @@ def check(payload: dict) -> list[dict]:
                                 "warnings": [f"{p['path']}: {p['message']}" for p in unique if p["level"] != "error"],
                                 "screenshots": shot})
                 page.close()
+            signal.alarm(0)
         finally:
             browser.close()
     return results

@@ -17,12 +17,6 @@
   const coil = (x, n, flip = 1) => `M${x},-20` + repeat(n, () => `a${6 * flip},5 0 0 ${flip > 0 ? 1 : 0} 0,${40 / n}`);
 
   const kinds = {
-    box: ["cyan", still('<path class="gd" d="M0,-25L22,-13V13L0,25L-22,13V-13Z"/><path class="gl" d="M-22,-13L0,0L22,-13M0,0V25"/><path class="gs" d="M0,-25L22,-13L0,0L-22,-13Z"/>')],
-    process: ["cyan", (g) => {
-      g.innerHTML = `<g class="rot">${repeat(8, (i) => `<rect class="gf" x="-5" y="-27" width="10" height="12" rx="2.5" transform="rotate(${i * 45})"/>`)}<circle class="gd" r="19"/></g><circle class="gl" r="8"/>`;
-      const rot = at(g, ".rot");
-      return ({ phase }) => spin(rot, phase * 120);
-    }],
     chip: ["amber", (g) => {
       const pins = repeat(5, (i) => { const p = -14 + i * 7; return `M${p},-28V-20M${p},20V28M-28,${p}H-20M20,${p}H28`; });
       g.innerHTML = `<path class="gm" d="${pins}"/><rect class="gd" x="-21" y="-21" width="42" height="42" rx="6"/><rect class="gf core" x="-12" y="-12" width="24" height="24" rx="4"/><path class="gl thin" d="M-12,-4H-17M-12,4H-17M12,-4H17M12,4H17M-4,-12V-17M4,-12V-17M-4,12V17M4,12V17"/>`;
