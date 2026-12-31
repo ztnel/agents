@@ -12,6 +12,7 @@ All notable changes to this project will be documented in this file.
 - Copilot installs from this repository's plugin marketplace: `copilot plugin marketplace add ztnel/agents`, then `copilot plugin install agents@ztnel`. Direct installs are deprecated.
 - The README covers install, update and uninstall for both clients.
 - The README explains why Cursor needs its own GitHub MCP server for `github-issue`.
+- `tests/smoke/cursor.py` checks that Cursor loads every skill and MCP server, without a login or model calls.
 
 ### Changed
 - `developer` and `demystifier` are skills instead of custom agents, so they run in the main conversation in both Copilot and Cursor. Start them with `/agents:developer` in Copilot or `/developer` in Cursor.

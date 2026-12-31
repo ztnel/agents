@@ -9,13 +9,13 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-HOSTS = {"copilot": []}
+HOSTS = {"copilot": "copilot", "cursor": "agent"}
 
 
 def main() -> int:
     ran, failed = [], []
-    for host, fallbacks in HOSTS.items():
-        if not (shutil.which(host) or any(path.is_file() for path in fallbacks)):
+    for host, cli in HOSTS.items():
+        if not shutil.which(cli):
             print(f"skip {host}: CLI not installed")
             continue
         ran.append(host)
