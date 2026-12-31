@@ -15,8 +15,7 @@ Renders and parses the reviewed draft markdown format:
 `Identified by` accepts either a valid human email or a concrete model ID.
 `Authored by` is concrete model IDs only. `Approved by` is a valid human email
 only. Blank values, placeholders, malformed email attempts, and malformed
-human-looking pseudo-model IDs are rejected. `strip_provenance()` remains
-available for callers that want title+body only.
+human-looking pseudo-model IDs are rejected.
 
 ### `issue_workspace.py`
 

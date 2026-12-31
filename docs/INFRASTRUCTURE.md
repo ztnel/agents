@@ -125,7 +125,7 @@ flowchart LR
 |---|---|
 | Capability versus workflow | Capability skills own capabilities; the `developer`, `demystifier` and `mockup` workflow skills invoke them by name. This is a prose contract, not a runtime sandbox. |
 | Build paths | The human chooses how `developer` builds: direct, developer as adversary (it owns the tests and gates; one generator sub-agent implements) or the TDD loop (adversary and generator sub-agents). Test and implementation ownership, tests failing first, two model vendors and the three-failure cap are a prose contract; the agent checks ownership with `git status` and test-file checksums. |
-| Shared implementation | `skills/_lib/skillkit` supplies primitives used by agents-md, git-commit, git-worktree, mockup, presentation, skill-writer and `_toolkit`. It is a library, not a discoverable skill. |
+| Shared implementation | `skills/_lib/skillkit` supplies primitives used by agents-md, git-commit, git-worktree, github-issue, mockup, presentation and skill-writer. It is a library, not a discoverable skill. |
 | Review versus approval | Approval is an explicit statement by the human in the conversation. Pasted comments, annotations and closed review tools are not approval. This is a prose contract: no code verifies it. `git-commit` only requires the agent to assert it with `--confirm-reviewed`. |
 | Human edits | The human may edit any file at any time. No ownership or content check blocks the commit; agents must keep those edits. This is a prose contract. |
 | Review comments | They belong to the human. No server or tool in this repository gives them to an agent, so waiting costs no tokens. The `developer` skill must not open, poll, read or comment in a review tool. This is a prose contract. |

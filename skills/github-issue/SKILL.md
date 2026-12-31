@@ -45,8 +45,7 @@ Reuse `writer` only for concise prose, not for issue workflow policy.
 8. **Publish the reviewed provenance table.** `prepare_issue_payload()`
    validates the reviewed draft, keeps the H1 title separate for `issue_write`,
    and publishes the issue body with the full final provenance table still at
-   the bottom. `strip_provenance()` remains a separate utility for callers that
-   want title+body only.
+   the bottom.
 9. **Fail explicitly.** Authentication failures, missing tools, unsupported
    metadata, or MCP/tool errors are reported explicitly. Never pretend an issue
    was filed when publication failed.

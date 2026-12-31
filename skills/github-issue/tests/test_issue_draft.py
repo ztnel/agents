@@ -13,10 +13,6 @@ provenance-table draft format:
 - Missing or invalid human email for ``Approved by`` is rejected; malformed
   identifiers for ``Identified by`` (neither a valid email nor a concrete
   model ID) are rejected too.
-- ``strip_provenance`` yields exactly the title+body that a caller may want
-  separately from the provenance block; publication behavior (whether the
-  block is retained on ``issue_write``) is pinned in ``test_issue_review.py``,
-  not here.
 """
 
 from __future__ import annotations
@@ -167,15 +163,6 @@ class IssueDraftFormatTest(unittest.TestCase):
         """
         with self.assertRaises(self.mod.ProvenanceError):
             self.render(approved_by="gpt-5.1")
-
-    def test_strip_provenance_removes_only_the_provenance_section(self) -> None:
-        markdown = self.render()
-        stripped = self.mod.strip_provenance(markdown)
-        self.assertIn("Flaky upload retries under load", stripped)
-        self.assertIn("Uploads intermittently", stripped)
-        self.assertNotIn("Provenance", stripped)
-        self.assertNotIn("reporter@example.com", stripped)
-        self.assertNotIn("gpt-5.1", stripped)
 
     def test_rendered_provenance_table_has_all_three_labels(self) -> None:
         markdown = self.render()

@@ -199,12 +199,6 @@ def parse_draft(markdown: str) -> Draft:
     return Draft(title=title, body=body, provenance=provenance)
 
 
-def strip_provenance(markdown: str) -> str:
-    """Return the draft without its final provenance section."""
-    parsed = parse_draft(markdown)
-    return f"# {parsed.title}\n\n{parsed.body}"
-
-
 def publication_sections(markdown: str) -> tuple[str, str]:
     """Return validated ``(title, body_with_provenance)`` for publication."""
     title, body, provenance_section = _split_draft(markdown)
@@ -213,7 +207,7 @@ def publication_sections(markdown: str) -> tuple[str, str]:
 
 
 def _build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Render, validate, or strip a GitHub issue draft.")
+    parser = argparse.ArgumentParser(description="Render or validate a GitHub issue draft.")
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     render = subparsers.add_parser("render", help="Render markdown from structured fields.")
@@ -225,9 +219,6 @@ def _build_parser() -> argparse.ArgumentParser:
 
     validate = subparsers.add_parser("validate", help="Validate an existing draft file.")
     validate.add_argument("draft")
-
-    strip_cmd = subparsers.add_parser("strip", help="Print the draft without its provenance section.")
-    strip_cmd.add_argument("draft")
     return parser
 
 
@@ -263,9 +254,6 @@ def main(argv: list[str] | None = None) -> int:
                 indent=2,
             )
         )
-        return 0
-    if args.command == "strip":
-        print(strip_provenance(markdown), end="")
         return 0
     parser.error(f"unknown command: {args.command}")
     return 2

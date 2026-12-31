@@ -30,27 +30,12 @@ def state_home() -> Path:
     return Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state")
 
 
-def cache_home() -> Path:
-    """XDG cache root: ``$XDG_CACHE_HOME``, else ``~/.cache``."""
-    return Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
-
-
-def config_home() -> Path:
-    """XDG config root: ``$XDG_CONFIG_HOME``, else ``~/.config``."""
-    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
-
-
 def state_dir(*parts: str, create: bool = False) -> Path:
     """Path under the XDG state root, e.g. ``state_dir("agents", "drafts")``."""
     path = state_home().joinpath(*parts)
     if create:
         path.mkdir(parents=True, exist_ok=True)
     return path
-
-
-def temp_dir() -> Path:
-    """Temporary directory root, honouring ``$TMPDIR`` as macOS requires."""
-    return Path(os.environ.get("TMPDIR") or tempfile.gettempdir())
 
 
 def working_file(prefix: str, suffix: str = "", *, directory: str | Path | None = None) -> Path:
@@ -70,7 +55,7 @@ def working_file(prefix: str, suffix: str = "", *, directory: str | Path | None 
 
     Side Effects:
         Creates a mode-0600 hidden file below ``directory``. Callers own its
-        cleanup. Unlike :func:`temp_dir`, this never uses ``/tmp``.
+        cleanup.
     """
     parent = Path(directory) if directory is not None else Path.cwd()
     parent.mkdir(parents=True, exist_ok=True)
@@ -84,37 +69,6 @@ def working_file(prefix: str, suffix: str = "", *, directory: str | Path | None 
         os.close(descriptor)
         return path
     raise FileExistsError(f"could not reserve a scratch file under {parent}")
-
-
-def working_dir(prefix: str, *, directory: str | Path | None = None) -> Path:
-    """Create a private scratch directory outside the system temp directory.
-
-    Args:
-        prefix: Descriptive directory-name prefix, without path separators.
-        directory: Parent directory. Defaults to the current working directory.
-
-    Returns:
-        A newly created empty directory reserved for the caller.
-
-    Raises:
-        FileExistsError: If a unique directory cannot be created after 100 attempts.
-        OSError: If the parent directory cannot be created or written.
-
-    Side Effects:
-        Creates a mode-0700 hidden directory below ``directory``. Callers own
-        its cleanup. Unlike :func:`temp_dir`, this never uses ``/tmp``.
-    """
-    parent = Path(directory) if directory is not None else Path.cwd()
-    parent.mkdir(parents=True, exist_ok=True)
-    safe_prefix = prefix.replace(os.sep, "-")
-    for _ in range(100):
-        path = parent / f".{safe_prefix}-{uuid.uuid4().hex}"
-        try:
-            path.mkdir(mode=0o700)
-        except FileExistsError:
-            continue
-        return path
-    raise FileExistsError(f"could not reserve a scratch directory under {parent}")
 
 
 def short_hash(*parts: str, length: int = _SHORT_HASH_CHARS) -> str:
@@ -173,11 +127,3 @@ def read_json(path: str | Path, default: Any = None) -> Any:
             return json.load(stream)
     except (OSError, json.JSONDecodeError):
         return default
-
-
-def file_size(path: str | Path) -> int:
-    """Size of *path* in bytes, or 0 if it cannot be stat-ed."""
-    try:
-        return os.path.getsize(path)
-    except OSError:
-        return 0

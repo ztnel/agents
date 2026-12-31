@@ -76,8 +76,7 @@ class PrepareIssuePayloadTest(unittest.TestCase):
     def test_clean_draft_yields_title_and_body_with_provenance(self) -> None:
         """The human explicitly requires a small provenance table at the
         bottom of the published issue -- publication must retain it, not
-        strip it. ``strip_provenance`` remains a separate utility for callers
-        that want title+body only; it is not what ``issue_write`` receives.
+        strip it.
         """
         payload = self.issue_review.prepare_issue_payload(
             draft_markdown=self.draft_markdown,
