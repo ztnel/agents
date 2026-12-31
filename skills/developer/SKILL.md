@@ -69,29 +69,44 @@ Do not open another architectural decision merely because workers are available.
 
 ## 2. Offer the build path; let the human choose
 
-Two ways to build, and they cost very differently:
+Three ways to build, and they cost very differently:
 
-- **Direct** — you do the work yourself.
-- **TDD loop** — an adversary and a generator, roughly three times the cost of
-  direct for the same change (two premium models plus your coordination).
+- **Direct** — you do the work yourself, with no independent check.
+- **Developer as adversary** — you write the tests and one generator sub-agent
+  implements, roughly twice the cost of direct (one premium sub-agent plus your
+  own work).
+- **TDD loop** — an adversary and a generator, both sub-agents, roughly three
+  times the cost of direct (two premium models plus your coordination).
 
-Recommend one, say why, and state the cost difference. A loop earns its price
-on genuinely new or risky behaviour; a small, well-understood or non-behavioural
-change does not warrant one. The human decides.
+Offer all three, recommend one, say why, and state the cost difference. Direct
+suits a small, well-understood or non-behavioural change. Developer as adversary
+suits behaviour that deserves adversarial tests. The full loop earns its price
+on genuinely new or risky behaviour, where the tests should also come from
+someone who did not write the brief. The human decides.
 
-## 3. The TDD loop
+## 3. The adversarial paths
+
+These rules govern both paths. In the TDD loop the adversary is a sub-agent. In
+developer as adversary it is **you**: write the tests, observe RED, then hand the
+implementation to one generator and run the validation gates yourself. Never edit
+an implementation file, however small the fix; send it back to the generator.
 
 - **Two vendors.** The adversary and the generator run on different model
-  vendors of comparable capability, each dispatched as a sub-agent on a named
-  model. Propose a specific pair, name the vendors, and let the human
-  override. Do not hardcode a preference that will age badly.
+  vendors of comparable capability; when you are the adversary, the generator's
+  vendor must differ from yours. Dispatch each sub-agent on a named model.
+  Propose specific models, name the vendors, and let the human override. Do not
+  hardcode a preference that will age badly.
 - **Split ownership.** The adversary owns the test files; the generator owns
   the implementation files. Neither may modify the other's. Declare both path
   sets before the first dispatch and tell each sub-agent exactly what it owns.
 - **RED first.** A test must be observed failing *for the intended reason*
   before implementation begins. A test that passes unimplemented is vacuous; a
   test that fails because the harness is broken proves nothing. Both are
-  defects to fix, not progress.
+  defects to fix, not progress. See each new test fail on its own: one import or
+  build error for the whole file hides them, so reference missing code inside
+  the tests.
+- **GREEN is the generator's job.** Give it the test files to read and the exact
+  command to run; it implements until they pass.
 - **The generator may never weaken, skip or delete a test to reach green.** If
   a test's premise is genuinely wrong, that is a behaviour question — stop and
   put it to the human.
@@ -100,7 +115,9 @@ change does not warrant one. The human decides.
   information, not one attempt away.
 
 Give each sub-agent its path set and check `git status` after it returns; do not
-reread its whole diff. If it changed files outside its set, have it correct its
+reread its whole diff. `git status` does not reveal new edits to a file that was
+already changed, so also compare checksums of the test files taken before the
+generator started. If it changed files outside its set, have it correct its
 own edits. Never revert a change you cannot attribute to a sub-agent: the human
 may be editing too.
 
@@ -128,8 +145,8 @@ reaches you, usually by pasting tuicr's `:clip` output here.
 Handle a pasted review as one batch: apply the changes, rerun the validation
 gate and present the result. Your final message must account for every pasted
 item: what changed, or the answer to the question. Answer there, not in code
-comments. For a substantial change, decide between another TDD loop and a direct
-edit, and say which and why. A later paste may repeat comments you already
+comments. For a substantial change, decide between another adversarial round
+and a direct edit, and say which and why. A later paste may repeat comments you already
 handled; skip those.
 
 **The human may edit any file at any time.** Reread a file before changing it

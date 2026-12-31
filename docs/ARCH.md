@@ -70,6 +70,21 @@ correctness; otherwise preserve agent flexibility and judgment. Human
 approval is explicit and given in the conversation, never inferred from a review
 tool.
 
+## Build paths
+
+`developer` offers three paths, so independent checking is bought only where
+it pays:
+
+| Path | Tests | Implementation | Estimated cost |
+| --- | --- | --- | --- |
+| Direct | Developer | Developer | 1× |
+| Developer as adversary | Developer | Generator sub-agent | 2× |
+| TDD loop | Adversary sub-agent | Generator sub-agent | 3× |
+
+Developer as adversary saves a premium sub-agent, but its tests share the
+assumptions of the brief's author. Both adversarial paths follow the same rules
+in [`developer`](../skills/developer/SKILL.md).
+
 ## Commit provenance
 
 [`git-commit`](../skills/git-commit/SKILL.md) checks the gates and commits the
