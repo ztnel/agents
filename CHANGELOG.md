@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Changed
+- `developer` publishes a branch that has no upstream under its own name when the repository has exactly one remote, and stops when the upstream is a different branch (#53).
+
+### Fixed
+- New worktree branches no longer track `origin/main`, so a push cannot land there by mistake (#53).
+- `worktree_remove.py` removes clean worktrees that have agent context links or submodules without `--force`. It refuses, and lists the work, when changes, or submodule commits or stashes, would be lost (#52).
+- `worktree_remove.py --delete-branch` deletes a branch whose commits are on a remote even when the local base branch is behind (#52).
+
 ## [0.10.0] - 2026-12-31
 
 ### Added

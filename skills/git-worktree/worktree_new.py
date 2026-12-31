@@ -30,7 +30,7 @@ def usage() -> None:
 
   branch                 New branch name (or existing branch to check out).
   base                   Base ref for new branch. Default: origin/main, then
-                         origin/master.
+                         origin/master. The new branch does not track it.
   --copy-agent-context   Copy the local agent context (.agents/, AGENTS.md)
                          into the new worktree instead of symlinking it. Use
                          when you deliberately want branch-specific context.
@@ -282,7 +282,7 @@ def main(argv: list[str]) -> int:
     elif remote_branch_exists(root, branch):
         git_or_raise(root, "worktree", "add", "--track", "-b", branch, str(worktree_path), f"origin/{branch}")
     else:
-        git_or_raise(root, "worktree", "add", "-b", branch, str(worktree_path), base)
+        git_or_raise(root, "worktree", "add", "--no-track", "-b", branch, str(worktree_path), base)
 
     if (worktree_path / ".gitmodules").is_file():
         info("Initialising submodules")

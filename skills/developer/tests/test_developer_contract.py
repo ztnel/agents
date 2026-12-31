@@ -28,8 +28,9 @@ class DeliveryContractTest(unittest.TestCase):
         self.assertIn("Never run `git commit` yourself", self.text)
         self.assertIn("never `git add -A` or `git add .`", self.text)
 
-    def test_push_uses_only_configured_upstream(self) -> None:
-        self.assertIn("Push to the branch's configured upstream", self.text)
+    def test_push_never_lands_on_another_branch(self) -> None:
+        self.assertIn("Push to the branch's configured upstream if it has the branch's own name", self.text)
+        self.assertIn("If the names differ, stop and ask", " ".join(self.text.split()))
         self.assertIn("without undoing the local commit", self.text)
 
     def test_three_build_paths_state_their_cost(self) -> None:

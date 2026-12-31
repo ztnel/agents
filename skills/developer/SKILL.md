@@ -175,9 +175,11 @@ approval. Without that message, stop and ask.
    `git commit` yourself: that loses the authorship and approval record. Pass
    one `--author-model` for each model that wrote part of the change, and none
    for work the human wrote alone. Do not guess an author.
-4. Push to the branch's configured upstream. Never guess a remote or branch, set
-   an upstream, force-push or bypass a rejected push. Report a blocker without
-   undoing the local commit.
+4. Push to the branch's configured upstream if it has the branch's own name. If
+   the names differ, stop and ask: the push would land on another branch. With no
+   upstream, run `git push -u <remote> <branch>` if the repository has exactly
+   one remote, otherwise ask. Never force-push or bypass a rejected push. Report
+   a blocker without undoing the local commit.
 
 ## 6. Economy
 

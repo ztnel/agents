@@ -80,5 +80,30 @@ class TrackedContextTests(unittest.TestCase):
         self.assertTrue((self.target / "sub" / "AGENTS.md").is_symlink())
 
 
+class NewBranchUpstreamTests(unittest.TestCase):
+    """A new branch must not track its base, or a push can land on main."""
+
+    def setUp(self) -> None:
+        TrackedContextTests.setUp(self)
+
+    git = TrackedContextTests.git
+    script = TrackedContextTests.script
+
+    def upstream(self, branch: str) -> str:
+        return self.git(self.main, "for-each-ref", "--format=%(upstream:short)", f"refs/heads/{branch}").strip()
+
+    def test_new_branch_has_no_upstream(self) -> None:
+        self.git(self.main, "config", "branch.autoSetupMerge", "always")
+        self.script("worktree_new.py", "feat")
+        self.script("worktree_new.py", "explicit", "origin/main")
+        self.assertEqual(self.upstream("feat"), "")
+        self.assertEqual(self.upstream("explicit"), "")
+
+    def test_branch_on_origin_tracks_itself(self) -> None:
+        self.git(self.main, "push", "-q", "origin", "main:shared")
+        self.script("worktree_new.py", "shared")
+        self.assertEqual(self.upstream("shared"), "origin/shared")
+
+
 if __name__ == "__main__":
     unittest.main()
