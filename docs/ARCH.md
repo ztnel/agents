@@ -24,13 +24,18 @@ None. Record any future deviation here with the rule it breaks and why.
 
 **Copilot and Cursor are the supported clients.** Every skill must work in both;
 a failure in either blocks a release. Cursor does not meet this yet: see
-[#34](https://github.com/ztnel/agents/issues/34) (GitHub access),
 [#37](https://github.com/ztnel/agents/issues/37) (smoke test) and
 [#38](https://github.com/ztnel/agents/issues/38) (workflow validation). Until
 they close, these known gaps do not block a release.
 
 Cursor's documentation calls this CLI "legacy". Keep client-specific files thin
 so a client can be replaced.
+
+**GitHub credentials stay outside the package.** `mcp.json` holds only the
+endpoint, because the specification allows neither environment variables nor
+OAuth client settings there. Copilot signs in itself; Cursor users rely on a
+GitHub server configured outside the plugin
+([details](../README.md#github-access-in-cursor)).
 
 Follow the specification wherever both clients load it. Verify any deviation in
 both, then record it under [spec deviations](#spec-deviations).
