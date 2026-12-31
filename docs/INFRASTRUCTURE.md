@@ -60,6 +60,29 @@ flowchart LR
 
 Unconnected support skills are activated by their task triggers, not dependencies of the developer workflow.
 
+## Distribution
+
+```mermaid
+flowchart LR
+    tag["Release tag<br/>vX.Y.Z"]
+    catalog["marketplace.json<br/>Pins the tag"]
+    check["run_ci.py<br/>Catalog matches plugin.json"]
+    copilot["Copilot CLI<br/>agents@ztnel"]
+    cursor["Cursor CLI<br/>plugins/local/agents"]
+
+    catalog -->|"Names"| tag
+    check -->|"Checks"| catalog
+    catalog -->|"plugin install / update"| copilot
+    tag -->|"git clone / checkout"| cursor
+
+    classDef executable fill:#14352b,color:#f1f5f9,stroke:#86efac
+    classDef capability fill:#15324b,color:#f1f5f9,stroke:#7dd3fc
+    classDef external fill:#302347,color:#f5f3ff,stroke:#c4b5fd
+    class check executable
+    class catalog,tag capability
+    class copilot,cursor external
+```
+
 ## Policy and review loop
 
 <!-- mermaid-review: policy-and-review -->

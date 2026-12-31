@@ -12,6 +12,7 @@ The manifest's `version` tracks plugin releases.
 | --- | --- |
 | `plugin.json` | Plugin manifest |
 | `mcp.json` | GitHub MCP endpoint |
+| `.github/plugin/marketplace.json` | Copilot marketplace `ztnel`: one entry, pinned to the release tag |
 | `skills/<name>/SKILL.md` | Discoverable skill contract and activation description |
 | `skills/_lib/skillkit/` | Shared Python primitives for processes, paths and Git |
 | `tests/` | Regression harness and per-client discovery smoke tests (`tests/smoke/<client>.py`) |
@@ -30,6 +31,12 @@ they close, these known gaps do not block a release.
 
 Cursor's documentation calls this CLI "legacy". Keep client-specific files thin
 so a client can be replaced.
+
+**Both clients install a release tag, never `main`.** Copilot reads the pinned
+tag from the marketplace catalog; Cursor users clone the tag, because its CLI
+marketplace registers on the user's account and may need admin rights. The cost
+is one more version to raise per release; `tests/run_ci.py` fails if the catalog
+and `plugin.json` disagree.
 
 **GitHub credentials stay outside the package.** `mcp.json` holds only the
 endpoint, because the specification allows neither environment variables nor

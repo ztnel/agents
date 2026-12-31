@@ -15,6 +15,7 @@ SKILL_LINT = REPO_ROOT / "skills" / "skill-writer" / "lib" / "skill-lint.py"
 WORKFLOW = REPO_ROOT / ".github" / "workflows" / "ci.yml"
 PLUGIN_JSON = REPO_ROOT / "plugin.json"
 MCP_JSON = REPO_ROOT / "mcp.json"
+MARKETPLACE_JSON = REPO_ROOT / ".github" / "plugin" / "marketplace.json"
 SPEC_SCHEMAS = "https://agent-plugins.org/schemas/1.1.0"
 
 SKIP_DIRS = {".git", "__pycache__", ".copilot-home", ".pytest_cache", "node_modules"}
@@ -94,6 +95,16 @@ def _check_manifests() -> None:
         raise SystemExit("mcp.json github server must use streamable-http")
     if github.get("url") != "https://api.githubcopilot.com/mcp/":
         raise SystemExit("mcp.json github server URL mismatch")
+
+    catalog = json.loads(MARKETPLACE_JSON.read_text(encoding="utf-8"))
+    entries = [item for item in catalog["plugins"] if item["name"] == plugin["name"]]
+    if len(entries) != 1:
+        raise SystemExit(f"marketplace.json must list {plugin['name']} exactly once")
+    listed = (entries[0].get("version"), entries[0]["source"].get("ref"))
+    if listed != (plugin["version"], f"v{plugin['version']}"):
+        raise SystemExit(
+            f"marketplace.json version and ref are {listed}; plugin.json is at {plugin['version']}. Update them together"
+        )
 
 
 def _check_script_locks() -> None:

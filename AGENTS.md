@@ -21,8 +21,8 @@ Validate changes to skills, agents or feedback servers end to end, not only with
 
 ## Release workflow
 
-1. Update `plugin.json.version`.
+1. Update `plugin.json.version`, and `version` and `ref` in `.github/plugin/marketplace.json` to match.
 2. Validate the manifest and skills, and run `tests/smoke/run.py` for every supported client.
 3. Commit the reviewed changes.
-4. Tag the release, for example `v0.1.0`.
-5. Reinstall from that tag in every supported client (see the README).
+4. Tag the release, for example `v0.1.0`, and push the tag as soon as the commit is on `main`: Copilot installs fail until the tag exists.
+5. Update to that release in Copilot (through the marketplace) and in Cursor (from the tag), as the README describes.

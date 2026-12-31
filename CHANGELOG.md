@@ -9,6 +9,8 @@ All notable changes to this project will be documented in this file.
 - Figures can be annotated in fullscreen, including scenes and widgets. Fullscreen diagrams zoom (`+`, `-`, `0`), pan (scroll or drag) and select the nearest part with `h` `j` `k` `l`.
 - `presentation.py open` accepts a Mermaid `.mmd` file.
 - The figure check warns about low-contrast text and crowded Mermaid diagrams.
+- Copilot installs from this repository's plugin marketplace: `copilot plugin marketplace add ztnel/agents`, then `copilot plugin install agents@ztnel`. Direct installs are deprecated.
+- The README covers install, update and uninstall for both clients.
 - The README explains why Cursor needs its own GitHub MCP server for `github-issue`.
 
 ### Changed

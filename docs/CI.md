@@ -8,7 +8,7 @@ Workflow permissions are limited to `contents: read`.
 
 The `regression` job uses Python 3.14 and runs [`tests/run_ci.py`](../tests/run_ci.py):
 
-- Compile Python sources and validate the workflow, plugin, and MCP manifests.
+- Compile Python sources and validate the workflow, plugin, MCP and marketplace manifests.
 - Run every Python `test_*.py`. `test_host_neutral.py`
   keeps client names and client tool names out of `skills/`.
 - Lint all skills, with strict linting for `github-issue`.
