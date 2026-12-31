@@ -25,9 +25,8 @@ None. Record any future deviation here with the rule it breaks and why.
 
 **Copilot and Cursor are the supported clients.** Every skill must work in both;
 a failure in either blocks a release. Cursor does not meet this yet: see
-[#37](https://github.com/ztnel/agents/issues/37) (smoke test) and
 [#38](https://github.com/ztnel/agents/issues/38) (workflow validation). Until
-they close, these known gaps do not block a release.
+it closes, this known gap does not block a release.
 
 Cursor's documentation calls this CLI "legacy". Keep client-specific files thin
 so a client can be replaced.
