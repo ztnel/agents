@@ -487,20 +487,72 @@
     });
     const byId = Object.fromEntries(parts.map((p) => [p.id, p]));
     const flows = links.map((l, i) => ({ l, i, style: LINKS[l.kind || "fluid"], phase: 0, live: {} }));
-    const grid = circuit ? {} : place(spec);
-    let rects = {}, focus = null, hovered = null, couriers = null;
+    const placed = circuit ? {} : place(spec);
+    let grid = placed, rects = {}, focus = null, hovered = null, couriers = null;
+
+    // The smallest scale for a drawing: its smallest text (see widget.css) stays at least 8px.
+    const smallest = parts.some(({ p }) => p.sub || p.kind === "cells") ? 10.5 : timeline || links.some((l) => l.label || l.value !== undefined) ? 11 : 12.5;
+    const READABLE = 8 / smallest;
+    const crowded = () => stage.scrollHeight > stage.clientHeight + 1;
+
+    // Fullscreen: share the stage between the drawing and its charts so that both stay readable.
+    // Tries charts below and beside, in every column count; the first arrangement that needs no shrinking wins.
+    let extent = [1, 1]; // the drawing's size at normal text size
+    function arrange(expanded, [needW, needH]) {
+      if (!board) return;
+      stage.classList.remove("beside");
+      board.style.gridTemplateColumns = "";
+      stage.style.removeProperty("--charts");
+      if (!expanded) return;
+      const W = stage.clientWidth, H = stage.clientHeight;
+      const full = board.querySelectorAll(".scene-ladder, .wide").length, small = board.childElementCount - full;
+      const usual = clamp(Math.floor(W / 340), 1, small || 1);
+      const columns = [usual, ...Array.from({ length: small }, (_, i) => i + 1)];
+      const shares = parts.length ? [timeline ? 0.45 : 0.3, 0.3, 0.4, 0.5, 0.6, 0.7] : [1];
+      let best = { score: -1 };
+      for (const beside of parts.length ? [false, true] : [false]) for (const count of columns) for (const share of shares) {
+        const w = beside ? W * share : W, h = beside ? H : H * share, rows = full + Math.ceil(small / count);
+        const drawing = Math.min(1, (beside ? W - w : W) / needW, (parts.length ? (beside ? H : H - h) : needH) / needH);
+        const score = drawing * Math.min(1, w / (full ? 420 : 0) || 1, w / count / 260) * Math.min(1, h / rows / 120);
+        if (score > best.score + 0.02) best = { score, beside, count, share };
+      }
+      stage.classList.toggle("beside", best.beside);
+      board.style.gridTemplateColumns = `repeat(${best.count}, minmax(0, 1fr))`;
+      stage.style.setProperty("--charts", `${best.share * 100}%`);
+    }
 
     function layout() {
-      const expanded = document.body.classList.contains("fullscreen");
-      if (story) (expanded ? controls : stage)[expanded ? "prepend" : "append"](story);
-      if (!parts.length) return;
-      const width = view.clientWidth || 800;
-      if (circuit) { drawCircuit(width, expanded ? view.clientHeight : 0); return; }
-      const cols = Math.max(...Object.values(grid).map((a) => a[0])) + 1;
-      const rows = [...new Set(Object.values(grid).map((a) => a[1]))].sort((a, b) => a - b);
+      tip.hidden = true; // it was placed for the old size
+      const fullscreen = document.body.classList.contains("fullscreen");
+      const home = fullscreen ? controls : stage;
+      if (story && story.parentElement !== home) {
+        home[fullscreen ? "prepend" : "append"](story);
+        window.dm.fullscreen.refit();
+      }
+      const flowing = document.body.classList.contains("flow"), expanded = fullscreen && !flowing;
+      const flow = () => { window.dm.fullscreen.flow(); layout(); };
+      if (circuit || !parts.length) arrange(expanded, extent);
+      if (!parts.length) { if (expanded && crowded()) flow(); return; }
+      const room = () => (expanded ? view.clientHeight - (view.querySelector(".scene-key")?.offsetHeight || 0) : 0);
+      if (circuit) {
+        const W = view.clientWidth || 800, H = room();
+        if (expanded && (Math.min(W / extent[0], H / extent[1]) < READABLE || crowded())) return flow();
+        // A circuit cannot wrap, so its text goes down to 7px before it scrolls sideways.
+        drawCircuit(flowing ? Math.max(W, extent[0] * 0.56) : W, H, flowing);
+        return;
+      }
       const words = links.flatMap((l, i) => [...String(l.label || "").split(/\s+/), l.value === undefined ? "" : show(ev(`links[${i}].value`, l.value, s))]);
       if (timeline) words.push(...s.plan.list.map((m) => m.label));
       const PAD = 34, GAP = clamp(Math.max(0, ...words.map((w) => w.length)) * 6.7 + 34, timeline ? 120 : 66, timeline ? 170 : 116);
+      grid = placed;
+      const line = Object.entries(placed), fits = Math.floor((view.clientWidth / READABLE - 2 * PAD + GAP) / (118 + GAP));
+      if (flowing && fits > 1 && fits < line.length && line.every(([, [c, r]]) => r === 0 && Number.isInteger(c))) {
+        // One long row turns back at the edge, so that each part stays next to its neighbour.
+        const length = Math.max(...line.map(([, [c]]) => c)) + 1, across = Math.ceil(length / Math.ceil(length / fits));
+        grid = Object.fromEntries(line.map(([id, [c]]) => { const r = Math.floor(c / across); return [id, [r % 2 ? across - 1 - (c % across) : c % across, r]]; }));
+      }
+      const cols = Math.max(...Object.values(grid).map((a) => a[0])) + 1;
+      const rows = [...new Set(Object.values(grid).map((a) => a[1]))].sort((a, b) => a - b);
       const wanted = (w) => clamp((w - 2 * PAD - (cols - 1) * GAP) / cols, 0, 172);
       const minimum = 2 * PAD + cols * 118 + (cols - 1) * GAP;
       const cardW = (w) => Math.max(118, wanted(w));
@@ -516,14 +568,23 @@
         }
         return heights;
       };
-      let k = Math.min(1, width / minimum);
-      let heights = measure(cardW(width / k));
+      let heights = measure(118);
       const rowHeight = (row) => Math.max(...parts.filter((p) => grid[p.id][1] === row).map((p) => heights[p.id]));
       const natural = () => 2 * PAD + 20 + rows.reduce((sum, r) => sum + rowHeight(r), 0) + (rows.length - 1) * 62;
-      if (expanded && view.clientHeight > 120) k = clamp(Math.min(width / Math.min(width, minimum + cols * 40), view.clientHeight / natural()), 0.55, 1.8);
+      arrange(expanded, [minimum, natural()]);
+      const width = Math.max(view.clientWidth || 800, flowing ? minimum * READABLE : 0), height = room();
+      let k = Math.min(1, width / minimum);
+      heights = measure(cardW(width / k));
+      if (height > 60) k = clamp(Math.min(width / clamp(width, minimum, minimum + cols * 40), height / natural()), 0.1, 1.8);
+      if (expanded && (k < READABLE || crowded())) return flow();
+      if (flowing) {
+        // Leave room for the first chart, or for everything when that is possible.
+        const spare = (innerHeight - document.documentElement.getBoundingClientRect().height + view.offsetHeight - (view.querySelector(".scene-key")?.offsetHeight || 0)) / natural();
+        k = Math.min(k, Math.max(READABLE, (0.6 * innerHeight) / natural()), spare >= READABLE ? spare : Infinity);
+      }
       const W = Math.round(width / k), w = cardW(W);
       heights = measure(w);
-      const H = Math.round(expanded && view.clientHeight > 120 ? Math.max(natural(), view.clientHeight / k) : natural());
+      const H = Math.round(height > 60 ? Math.max(natural(), height / k) : natural());
       const gapX = cols > 1 ? Math.min(timeline ? 360 : 170, (W - 2 * PAD - cols * w) / (cols - 1)) : 0;
       const left = (W - cols * w - (cols - 1) * gapX) / 2;
       const gapY = rows.length > 1 ? 62 + Math.min(110, (H - natural()) / (rows.length - 1)) : 0;
@@ -543,7 +604,7 @@
       }
       svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
       svg.style.height = expanded ? "100%" : `${Math.round(H * k)}px`;
-      svg.style.width = "100%";
+      svg.style.width = flowing ? `${width}px` : "100%";
       draw(W, H);
     }
 
@@ -589,7 +650,7 @@
       hoverable(part);
     }
 
-    function drawCircuit(width, height) {
+    function drawCircuit(width, height, fixed) {
       svg.replaceChildren();
       const PX = [160, 128], spot = (p) => [p[0] * PX[0], p[1] * PX[1]];
       const wires = s$("g", { class: "s-link" }, svg), art = s$("g", {}, svg), joints = s$("g", {}, svg);
@@ -639,11 +700,12 @@
         s$("rect", { x: -length / 2 || -24, y: -24, width: length || 48, height: 48, fill: "transparent", transform: `rotate(${turn})` }, g);
         hoverable(part);
       }
-      const W = box[2] - box[0] + 48, H = box[3] - box[1] + 44, k = height > 120 ? Math.min(width / W, height / H, 2.2) : Math.min(width / W, 1.25);
-      const w = width / k, h = height > 120 ? height / k : H;
+      const W = box[2] - box[0] + 48, H = box[3] - box[1] + 44, k = height > 60 ? Math.min(width / W, height / H, 2.2) : Math.min(width / W, 1.25);
+      const w = width / k, h = height > 60 ? height / k : H;
+      extent = [W, H];
       svg.setAttribute("viewBox", `${box[0] - 24 - (w - W) / 2} ${box[1] - 22 - (h - H) / 2} ${w} ${h}`);
-      svg.style.height = height > 120 ? "100%" : `${Math.round(H * k)}px`;
-      svg.style.width = "100%";
+      svg.style.height = height > 60 ? "100%" : `${Math.round(H * k)}px`;
+      svg.style.width = fixed ? `${width}px` : "100%";
       paintFocus(); paint(0, true);
     }
 
@@ -1001,7 +1063,7 @@
       const { c, names, tones } = plot, W = plot.host.clientWidth, H = plot.host.clientHeight;
       if (W < 80 || H < 40) return;
       const longest = Math.max(...names.map((n) => n.length)), stacked = W < 380;
-      const pad = { l: 44, r: stacked ? 60 : Math.min(W * 0.34, (longest + 8) * 6.7 + 12), t: 10, b: c.xlabel ? 34 : 22 };
+      const pad = { l: W < 220 ? 36 : 44, r: W < 220 ? 44 : stacked ? 60 : Math.min(W * 0.34, (longest + 8) * 6.7 + 12), t: 10, b: c.xlabel ? 34 : 22 };
       if (timeline && !plot.over) Object.assign(pad, gutter);
       let rows, x0, x1;
       if (plot.over) {
@@ -1027,11 +1089,12 @@
       const { svg: root } = plot;
       root.setAttribute("viewBox", `0 0 ${W} ${H}`);
       root.replaceChildren();
-      for (const v of niceTicks(plot.lo, plot.hi, clamp(Math.floor(H / 34), 2, 6))) {
+      for (const v of niceTicks(plot.lo, plot.hi, clamp(Math.floor(H / 34), 1, 6))) {
         s$("line", { class: "s-grid", x1: pad.l, x2: W - pad.r, y1: Y(v), y2: Y(v) }, root);
         s$("text", { class: "s-tick", x: pad.l - 7, y: Y(v) + 4, "text-anchor": "end" }, root, show(v));
       }
-      for (const v of niceTicks(x0, x1, clamp(Math.floor((W - pad.l - pad.r) / 80), 2, 7))) {
+      const across = W - pad.l - pad.r;
+      for (const v of niceTicks(x0, x1, across < 180 ? (across < 80 ? 1 : 2) : Math.min(7, Math.floor(across / 80)))) {
         s$("text", { class: "s-tick", x: X(v), y: H - pad.b + 15, "text-anchor": "middle" }, root, plot.over ? show(v) : seconds(v, x1 - x0, spec.timeUnit));
       }
       if (c.xlabel) s$("text", { class: "s-tick", x: (pad.l + W - pad.r) / 2, y: H - 4, "text-anchor": "middle" }, root, c.xlabel);
@@ -1319,8 +1382,8 @@
     if (timeline) replay(); else { record(); drawCharts(); }
     let size = "";
     new ResizeObserver(() => requestAnimationFrame(() => {
-      const expanded = document.body.classList.contains("fullscreen");
-      const next = `${stage.clientWidth},${expanded ? view.clientHeight : ""},${expanded}`;
+      const expanded = document.body.classList.contains("fullscreen") && !document.body.classList.contains("flow");
+      const next = `${stage.clientWidth},${expanded ? stage.clientHeight : ""},${document.body.className}`;
       if (next !== size) { size = next; layout(); }
       drawCharts();
     })).observe(stage);

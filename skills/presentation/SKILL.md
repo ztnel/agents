@@ -147,7 +147,9 @@ screenshot paths. Fix the messages, look at the screenshots, and repeat until
   buttons. The responsive grid keeps controls separate from the drawing.
   Widget lines must not start with a code fence.
   In fullscreen, `.stage` fills the space beside a `.controls` sidebar, `dm.plot` redraws to fit
-  when its host is a direct child of `.stage`, and `.stage > p` prose is hidden;
+  when its host is a direct child of `.stage`, and `.stage > p` prose is hidden.
+  Controls and drawings shrink to fit the window. If they would be unreadable, `body` also gets
+  `flow`: the inline layout returns and the figure scrolls as one page;
   widgets can use `body.fullscreen` for additional responsive layout.
 - The page is dark. Use the built-in classes instead of hard-coded colours:
   `box` (with optional `accent`, `ok`, `warn`, `alt`), `edge` (optional `accent`),

@@ -131,7 +131,8 @@ def check(payload: dict) -> list[dict]:
                 if figure["kind"] in ("scene", "mermaid") and not any(p["level"] == "error" for p in found):
                     page.set_viewport_size({"width": 1440, "height": 810})
                     page.evaluate("() => { document.body.classList.add('fullscreen');"
-                                  " document.querySelector('figure')?.classList.add('expanded-diagram'); }")
+                                  " document.querySelector('figure')?.classList.add('expanded-diagram');"
+                                  " postMessage({ demystify: true, type: 'layout', expanded: true }); }")
                     page.wait_for_timeout(400)
                     page.screenshot(path=shots / f"{stem}-fullscreen.png")
                     shot["fullscreen"] = str(shots / f"{stem}-fullscreen.png")

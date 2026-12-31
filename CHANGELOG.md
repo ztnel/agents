@@ -24,6 +24,7 @@ All notable changes to this project will be documented in this file.
 - Copilot CLI and Cursor CLI are the supported clients. `docs/ARCH.md` lists Cursor's open gaps.
 
 ### Fixed
+- Fullscreen figures fit the screen: charts, controls and widget drawings shrink or move instead of being cut off, and the annotation panel no longer covers them. In a window too small to show everything readably, the figure scrolls as one page.
 - `github-issue`: the duplicate search uses plain sentences and also checks open titles. Keyword searches with qualifiers returned nothing, so duplicates could be missed.
 - `git-worktree` no longer fails when `AGENTS.md` is tracked by Git, and never replaces tracked files.
 
