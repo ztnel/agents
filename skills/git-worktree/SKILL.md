@@ -41,6 +41,8 @@ $SKILL_DIR/worktree_new.py [--copy-agent-context] <branch> [base]
 
 - `branch` — new branch name (created if it does not exist).
 - `base`  — base ref (default: `origin/main`, falls back to `origin/master`).
+  A new branch does not track it, so it has no upstream until its first push
+  (`git push -u origin <branch>`).
 - `--copy-agent-context` — copy the local agent context instead of symlinking
   it (see step 5). Use only when you deliberately want branch-specific context.
 
@@ -101,14 +103,17 @@ $SKILL_DIR/worktree_remove.py <branch> [--force] [--delete-branch]
 
 - `branch` — the branch whose worktree should be removed. The script
   finds the matching worktree path from `git worktree list --porcelain`.
-- `--force` — pass through to `git worktree remove --force` (allows
-  removing a worktree with uncommitted changes).
-- `--delete-branch` — also run `git branch -d <branch>` afterwards
-  (use `-D` semantics by combining with `--force`).
+- `--force` — remove the worktree even if work in it would be lost. Pass it
+  only when the user agrees to discard the work the script listed.
+- `--delete-branch` — also delete the local branch, if its commits are on a
+  remote or merged. Combine with `--force` to delete it regardless.
 
 Behaviour:
 1. Refuses to remove the main worktree.
-2. Without `--force`, refuses if the worktree has uncommitted changes.
+2. Without `--force`, exits with `5` and lists the work that would be lost:
+   uncommitted changes in the worktree or its submodules, and submodule stashes
+   or commits that are on no remote. Links to the main worktree's agent context
+   do not count. Ignored files do not count and are deleted.
 3. Runs `git worktree remove`.
 4. Runs `git worktree prune`.
 5. Optionally deletes the local branch.
