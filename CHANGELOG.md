@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Removed
+- `skills/_toolkit`: the branch, pull request, profile and teardown scripts of the former `dev` skill, which no skill used.
+- Unused `skillkit` helpers and package-level re-exports.
+- `issue_draft.py strip`, which nothing called.
+
 ## [0.10.0] - 2026-12-31
 
 ### Added

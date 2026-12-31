@@ -1,4 +1,4 @@
-"""Subprocess, dependency and process-ancestry primitives.
+"""Subprocess and process-lifetime primitives.
 
 Replaces the shell idioms that were the main portability hazard:
 
@@ -23,12 +23,9 @@ import os
 import shutil
 import signal
 import subprocess
-import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterable, Mapping, Sequence
-
-from .errors import MissingDependency
+from typing import Mapping, Sequence
 
 
 @dataclass(frozen=True)
@@ -82,24 +79,6 @@ class BinaryCommandResult:
 def which(command: str) -> str | None:
     """Absolute path to *command* on PATH, or None."""
     return shutil.which(command)
-
-
-def require(*commands: str) -> None:
-    """Assert every named command is on PATH.
-
-    Args:
-        *commands: External command names.
-
-    Raises:
-        MissingDependency: If any are absent. The message names all of them at
-            once so a bare checkout reports every gap in a single run rather
-            than one per re-invocation.
-    """
-    missing = [command for command in commands if which(command) is None]
-    if missing:
-        raise MissingDependency(
-            "required command(s) not found on PATH: " + ", ".join(missing)
-        )
 
 
 def run(
@@ -256,23 +235,6 @@ def detach(args: Sequence[str], log_file: str | Path, cwd: str | Path | None = N
     return process.pid
 
 
-def command_of(pid: int) -> str:
-    """The full command line of *pid*, or ``""`` if it cannot be determined.
-
-    A PID alone is not an identity: the kernel recycles PIDs, so a value read
-    from a stale pidfile may name an unrelated process. Callers that are about
-    to signal a PID should first confirm the command line still looks like the
-    program they recorded.
-
-    Uses ``ps``, which is present on Linux, macOS and WSL, rather than
-    ``/proc``, which macOS does not have.
-    """
-    if pid <= 0:
-        return ""
-    result = run(["ps", "-o", "args=", "-p", str(pid)])
-    return result.stdout.strip() if result.ok else ""
-
-
 def pid_alive(pid: int) -> bool:
     """Whether *pid* names a live process.
 
@@ -320,22 +282,3 @@ def terminate(pid: int, *, timeout: float = 5.0, poll: float = 0.1) -> bool:
         pass
     time.sleep(poll)
     return not pid_alive(pid)
-
-
-def iter_missing(commands: Iterable[str]) -> list[str]:
-    """Names among *commands* that are not on PATH, for preflight reporting."""
-    return [command for command in commands if which(command) is None]
-
-
-def is_wsl() -> bool:
-    """Whether this is a WSL kernel.
-
-    WSL is the supported way to run these skills on a Windows host; a few
-    behaviours (clipboard, interop paths) key off it.
-    """
-    if sys.platform != "linux":
-        return False
-    try:
-        return "microsoft" in Path("/proc/version").read_text(errors="replace").lower()
-    except OSError:
-        return False

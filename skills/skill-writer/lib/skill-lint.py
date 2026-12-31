@@ -60,7 +60,7 @@ PATTERN_DEF_RE = re.compile(r"\bre\.compile\(")
 #: exists to remove; `_lib/skillkit` provides a portable equivalent for each.
 NON_PORTABLE = [
     (re.compile(r"\b(?:sha1sum|shasum|md5sum)\b"), "paths.short_hash() from _lib/skillkit"),
-    (re.compile(r"\bstat\s+-[cf]\b"), "os.stat / paths.file_size()"),
+    (re.compile(r"\bstat\s+-[cf]\b"), "os.stat"),
     (re.compile(r"\bdate\s+-[dv]\b"), "datetime"),
     (re.compile(r"\bsetsid\b"), "proc.detach() from _lib/skillkit"),
     (re.compile(r"\bmktemp\b"), "tempfile"),

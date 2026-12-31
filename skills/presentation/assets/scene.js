@@ -520,7 +520,6 @@
       const attached = links.map((l, i) => [l, i]).filter(([l]) => (l.from === id || l.to === id) && l.rate !== undefined);
       return { id, p, tone: colour(p.color || tone), make, attached, phase: 0, live: {}, valueRows: 1, valueChars: 18 };
     });
-    const byId = Object.fromEntries(parts.map((p) => [p.id, p]));
     const flows = links.map((l, i) => ({ l, i, style: LINKS[l.kind || "fluid"], phase: 0, live: {} }));
     const placed = circuit ? {} : place(spec);
     let home = null, grid = placed, rects = {}, focus = null, hovered = null, couriers = null;

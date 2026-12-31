@@ -14,7 +14,7 @@ that way:
 | Never shell out for | Use instead |
 | --- | --- |
 | `sha1sum` / `shasum` | `paths.short_hash()` (`hashlib`) |
-| `stat -c` / `stat -f` | `paths.file_size()` (`os.stat`) |
+| `stat -c` / `stat -f` | `os.stat` |
 | `date -d` / `date -v` | `datetime` |
 | `grep` / `sed` / `awk` | `re` |
 | `setsid` / `nohup … &` | `proc.detach()` (`start_new_session=True`) |
@@ -39,16 +39,14 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "_lib"))
 ```
 
-Set `SKILLS_ROOT` to override the location when a skill is vendored elsewhere.
-
 ## Modules
 
 | Module | Responsibility |
 | --- | --- |
-| `proc` | `run()`, `detach()`, `require()`, PID liveness, ancestry and descendants |
-| `cli` | `==>` / `WARN:` / `ERROR:` output, `KEY=VALUE` metadata, `run_main()` |
-| `paths` | XDG dirs, local scratch paths, `short_hash()`, atomic writes, tolerant JSON reads |
-| `gitio` | Typed `git` wrapper, incl. `default_remote_branch()` |
+| `proc` | `run()`, `run_bytes()`, `which()`, `detach()`, PID liveness and termination |
+| `cli` | `==>` / `ERROR:` output, `run_main()` |
+| `paths` | XDG state dir, local scratch files, `short_hash()`, atomic writes, tolerant JSON reads |
+| `gitio` | Typed `git` wrapper, repository root and branch lookups |
 | `errors` | `SkillError` and friends, each carrying its process exit code |
 
 `skillkit` is stdlib-only.
@@ -56,11 +54,9 @@ Set `SKILLS_ROOT` to override the location when a skill is vendored elsewhere.
 ## Design contracts worth knowing
 
 **Exit codes are part of the API.** The shell scripts signalled failure with
-distinct codes (`3` missing dependency, `4` bad target) and the test suites assert on them. `SkillError` carries a `code`, and
+distinct codes (`2` bad usage, `4` bad target) and the test suites assert on them. `SkillError` carries a `code`, and
 `cli.run_main()` maps it to the process exit status, so those contracts survive
 the port.
 
-**Output format is part of the API.** `==> `, `WARN: `, `ERROR: ` and
-`KEY=VALUE` blocks are consumed by callers and tests. `cli.emit()` additionally
-`shlex.quote`s values, so `eval "$(script.py …)"` survives paths with spaces —
-a case the hand-rolled shell emitters got wrong.
+**Output format is part of the API.** `==> ` and `ERROR: ` lines are
+consumed by callers and tests.

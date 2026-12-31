@@ -14,7 +14,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "_lib"))
 
 from skillkit.cli import info, run_main
-from skillkit.errors import SkillError, UsageError
+from skillkit.errors import SkillError
 from skillkit.gitio import git, toplevel
 
 
