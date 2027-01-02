@@ -52,7 +52,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        host: [copilot]
+        host: [copilot, grok]
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -72,6 +72,13 @@ jobs:
       - name: Install Copilot CLI
         if: matrix.host == 'copilot'
         run: npm install -g @github/copilot@1.0.118
+
+      - name: Install Grok Build
+        if: matrix.host == 'grok'
+        run: |
+          # The installer uses the public version, not the internal version printed by grok --version.
+          curl -fsSL https://x.ai/cli/install.sh | bash -s 1.0.122
+          echo "$HOME/.grok/bin" >> "$GITHUB_PATH"
 
       - name: Run discovery smoke
         env:

@@ -3,24 +3,24 @@
 [![CI](https://img.shields.io/github/actions/workflow/status/ztnel/agents/ci.yml?branch=main)](https://github.com/ztnel/agents/actions/workflows/ci.yml?query=branch%3Amain)
 [![Latest release](https://img.shields.io/github/v/release/ztnel/agents?display_name=tag)](https://github.com/ztnel/agents/releases/latest)
 
-Agent plugin for personal agent infrastructure for GitHub Copilot CLI and Cursor CLI.
+Agent plugin for personal agent infrastructure for GitHub Copilot CLI and Grok Build.
 
 ## Layout
 
-The package follows [Agent Plugins 1.1.0](https://agent-plugins.org/specification).
+The package follows [Agent Plugins 1.1.0](https://agent-plugins.org/specification), with a [Grok MCP configuration](docs/ARCH.md#spec-deviations).
 
 - `plugin.json` is the plugin manifest.
-- `mcp.json` configures the GitHub MCP endpoint.
+- `mcp.json` and `.mcp.json` configure the GitHub MCP endpoint for Copilot and Grok, respectively.
 - `skills/` contains Agent Skills discovered as immediate child directories with `SKILL.md`.
 
 ## Install
 
-Both clients load the skills and `mcp.json`. `<version>` is a [release tag](https://github.com/ztnel/agents/releases) such as `v0.10.0`.
+Both clients load the skills and GitHub MCP server. `<version>` is a [release tag](https://github.com/ztnel/agents/releases).
 
-| | Copilot CLI | Cursor CLI |
+| | Copilot CLI | Grok Build |
 | --- | --- | --- |
-| Source | This repository's plugin marketplace, pinned to the latest release | A clone of a release tag |
-| Installed version | `copilot plugin list` | `git -C ~/.cursor/plugins/local/agents describe --tags` |
+| Source | This repository's plugin marketplace, pinned to the latest release | A release tag |
+| Installed version | `copilot plugin list` | `grok plugin list` |
 
 ### Copilot CLI
 
@@ -36,41 +36,40 @@ copilot plugin install agents@ztnel
 
 If you installed with `copilot plugin install ztnel/agents`, run `copilot plugin uninstall agents` **before** installing from the marketplace. Otherwise both copies stay installed.
 
-### Cursor CLI
+### Grok Build
 
 ```console
-git clone --branch <version> --depth 1 https://github.com/ztnel/agents.git ~/.cursor/plugins/local/agents
+grok plugin install ztnel/agents@<version> --trust
 ```
-
-If that folder already holds a manual copy, delete it first. Do not use a symlink: Cursor skips links to other folders.
 
 | To | Run |
 | --- | --- |
-| Update | `git -C ~/.cursor/plugins/local/agents fetch --depth 1 origin tag <version>`, then `git -C ~/.cursor/plugins/local/agents checkout <version>` |
-| Uninstall | `rm -rf ~/.cursor/plugins/local/agents` |
+| Update | `grok plugin uninstall agents --keep-data`, then install the new release tag |
+| Uninstall | `grok plugin uninstall agents` |
 
-### Try a checkout for one session
+### Try a checkout
 
 ```console
 copilot --plugin-dir <checkout>
-agent --plugin-dir <checkout>
+grok plugin install <checkout> --trust
 ```
 
-Cursor loads both copies if the plugin is also installed.
+Grok installs the checkout persistently and rejects an already installed copy.
+Uninstall that copy with `--keep-data` first; uninstall the checkout when finished.
 
-### GitHub access in Cursor
+### GitHub access in Grok
 
-`github-issue` needs a GitHub MCP server. Copilot signs in to the plugin's own. Cursor cannot: its Login reports "Authentication URL unavailable", because GitHub requires a registered client ID. Use a GitHub server already set up in Cursor, such as one your organization provides, and check it under `/mcp`.
+`github-issue` needs the GitHub MCP server. Copilot signs in itself. Grok uses `gh auth token --hostname github.com`; first run `gh auth login --hostname github.com`.
 
 ## Workflows
 
 Three skills run a whole workflow in the main conversation. Start one by name:
 
-| Workflow | Copilot | Cursor |
+| Workflow | Copilot | Grok |
 | --- | --- | --- |
-| Take a feature from idea to a reviewed, pushed change | `/agents:developer <feature>` | `/developer <feature>` |
-| Explain a topic on a page you annotate | `/agents:demystifier <topic>` | `/demystifier <topic>` |
-| Compare design options for something visual | `/agents:mockup <idea>` | `/mockup <idea>` |
+| Take a feature from idea to a reviewed, pushed change | `/agents:developer <feature>` | `developer` |
+| Explain a topic on a page you annotate | `/agents:demystifier <topic>` | `demystifier` |
+| Compare design options for something visual | `/agents:mockup <idea>` | `mockup` |
 
 ## Requirements
 

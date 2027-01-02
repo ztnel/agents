@@ -14,7 +14,7 @@
 Validate changes to skills, agents or feedback servers end to end, not only with unit tests:
 
 1. Build a throwaway repository with a small feature request and a local bare remote.
-2. Run the affected workflow skill there with a weaker model in a supported client, loading this checkout as a plugin (`copilot --plugin-dir <checkout>`, or `agent --plugin-dir <checkout>` for Cursor after moving aside `~/.cursor/plugins/local/agents`, which it would load as well). Weaker models expose ambiguous prose, hidden dependencies and missing next steps that stronger models work around.
+2. Run the affected workflow skill there with a weaker model in a supported client, loading this checkout as a plugin (`copilot --plugin-dir <checkout>`, or `grok plugin install <checkout> --trust` in an isolated Grok home). Weaker models expose ambiguous prose, hidden dependencies and missing next steps that stronger models work around.
 3. Act as the human through the real review surfaces, and observe the run from outside it (session events, tool calls, processes).
 4. Turn each failure into a fix, preferring code (tool results, checks, lint rules) over prose, and add a regression test where possible.
 5. Reset the sandbox and its review state, then re-run until the fixes hold.
@@ -25,4 +25,4 @@ Validate changes to skills, agents or feedback servers end to end, not only with
 2. Validate the manifest and skills, and run `tests/smoke/run.py` for every supported client.
 3. Commit the reviewed changes.
 4. Tag the release, for example `v0.1.0`, and push the tag as soon as the commit is on `main`: Copilot installs fail until the tag exists.
-5. Update to that release in Copilot (through the marketplace) and in Cursor (from the tag), as the README describes.
+5. Update to that release in Copilot (through the marketplace) and in Grok Build (from the tag), as the README describes.

@@ -22,31 +22,14 @@ python3 tests/run_ci.py
 
 ## Package smoke
 
-After regression succeeds, `smoke` installs the pinned Copilot CLI, then runs
-[`copilot.py`](../tests/smoke/copilot.py). It installs the checkout as a plugin into an
-isolated home and checks the plugin version, skills and MCP servers with no model calls.
+After regression succeeds, `smoke` installs the pinned Copilot CLI and Grok
+Build in separate jobs. [`copilot.py`](../tests/smoke/copilot.py) and
+[`grok.py`](../tests/smoke/grok.py) install the checkout into isolated homes and
+check that each client discovers the skills and MCP servers. Copilot also
+checks the plugin version; Grok validates the manifest and checks trust.
 
-CI does not run [`cursor.py`](../tests/smoke/cursor.py); run it before each release.
-It needs the Cursor CLI (`agent`) but no login, model call or network access:
-
-- It starts `agent --plugin-dir <checkout>` with a temporary home, so your Cursor
-  settings, login and installed plugins are neither used nor changed.
-- A local server answers Cursor's backend requests with empty responses. This also
-  stops Cursor from updating itself during the test.
-- It opens the `/skills` and `/mcp` menus, because no Cursor command lists what a
-  plugin loaded, and fails if a skill or MCP server is missing.
-- It fails if `agent` is not Cursor. Cursor's updater can switch it to Grok Build.
-
-It does not check:
-
-- whether skills work, or whether a model can use them;
-- MCP sign-in, connection or tools;
-- `plugin.json` or skill frontmatter: Cursor loads the plugin even when they are
-  missing or invalid. Regression checks both;
-- installation into `~/.cursor/plugins/local`.
-
-The menus are not a stable interface, so a Cursor update can break the test. It then
-reports that a menu did not open.
+These tests need no login or model calls. They do not check skill behavior,
+MCP authentication, connectivity or tools.
 
 Run the smoke tests for every installed client:
 

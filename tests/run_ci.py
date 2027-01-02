@@ -65,8 +65,9 @@ def _check_workflow() -> None:
         "cancel-in-progress: true",
         "regression:",
         "smoke:",
-        "host: [copilot]",
+        "host: [copilot, grok]",
         "run: npm install -g @github/copilot@1.0.118",
+        "curl -fsSL https://x.ai/cli/install.sh | bash -s 1.0.122",
         "run: python tests/smoke/${{ matrix.host }}.py",
     ]
     missing = [token for token in required if token not in text]
@@ -95,6 +96,14 @@ def _check_manifests() -> None:
         raise SystemExit("mcp.json github server must use streamable-http")
     if github.get("url") != "https://api.githubcopilot.com/mcp/":
         raise SystemExit("mcp.json github server URL mismatch")
+
+    grok_servers = json.loads((REPO_ROOT / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"]
+    expected_grok = {
+        **github,
+        "headersHelper": "printf '{\"Authorization\":\"Bearer %s\"}' \"$(gh auth token --hostname github.com)\"",
+    }
+    if grok_servers != {**servers, "github": expected_grok}:
+        raise SystemExit(".mcp.json must match mcp.json except for Grok's GitHub headersHelper")
 
     catalog = json.loads(MARKETPLACE_JSON.read_text(encoding="utf-8"))
     entries = [item for item in catalog["plugins"] if item["name"] == plugin["name"]]
