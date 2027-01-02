@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-HOSTS = {"copilot": "copilot", "cursor": "agent"}
+HOSTS = {"copilot": "copilot", "grok": "grok"}
 
 
 def main() -> int:

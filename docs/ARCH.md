@@ -5,13 +5,15 @@ See the maintained [infrastructure megadrawing](INFRASTRUCTURE.md) for the curre
 ## Package layout
 
 One package serves every supported client. It follows
-[Agent Plugins 1.1.0](https://agent-plugins.org/specification).
+[Agent Plugins 1.1.0](https://agent-plugins.org/specification), with the
+Grok-specific configuration below.
 The manifest's `version` tracks plugin releases.
 
 | Path | Responsibility |
 | --- | --- |
 | `plugin.json` | Plugin manifest |
 | `mcp.json` | GitHub MCP endpoint |
+| `.mcp.json` | Grok GitHub MCP endpoint and credential helper |
 | `.github/plugin/marketplace.json` | Copilot marketplace `ztnel`: one entry, pinned to the release tag |
 | `skills/<name>/SKILL.md` | Discoverable skill contract and activation description |
 | `skills/_lib/skillkit/` | Shared Python primitives for processes, paths and Git |
@@ -19,29 +21,24 @@ The manifest's `version` tracks plugin releases.
 
 ### Spec deviations
 
-None. Record any future deviation here with the rule it breaks and why.
+| Deviation | Spec rule | Why |
+| --- | --- | --- |
+| Additional `.mcp.json` with `headersHelper` | MCP configuration is `mcp.json`; the server schema does not define `headersHelper` | Grok Build 2.0.31 ignores `mcp.json` and needs a GitHub bearer token. Copilot CLI 1.0.129 ignores `.mcp.json` in spec mode. Regression checks that both configurations match apart from the helper. |
 
 ## Design criteria
 
-**Copilot and Cursor are the supported clients.** Every skill must work in both;
-a failure in either blocks a release. Cursor does not meet this yet: see
-[#38](https://github.com/ztnel/agents/issues/38) (workflow validation). Until
-it closes, this known gap does not block a release.
-
-Cursor's documentation calls this CLI "legacy". Keep client-specific files thin
-so a client can be replaced.
+**Copilot and Grok Build are the supported clients.** Every skill must work in
+both; a failure in either blocks a release. Discovery smoke does not validate
+workflow behavior.
 
 **Both clients install a release tag, never `main`.** Copilot reads the pinned
-tag from the marketplace catalog; Cursor users clone the tag, because its CLI
-marketplace registers on the user's account and may need admin rights. The cost
+tag from the marketplace catalog; Grok users install the tag directly. The cost
 is one more version to raise per release; `tests/run_ci.py` fails if the catalog
 and `plugin.json` disagree.
 
-**GitHub credentials stay outside the package.** `mcp.json` holds only the
-endpoint, because the specification allows neither environment variables nor
-OAuth client settings there. Copilot signs in itself; Cursor users rely on a
-GitHub server configured outside the plugin
-([details](../README.md#github-access-in-cursor)).
+**GitHub credentials stay outside the package.** Copilot signs in itself; Grok
+obtains a token from `gh` through `.mcp.json`
+([details](../README.md#github-access-in-grok)).
 
 Follow the specification wherever both clients load it. Verify any deviation in
 both, then record it under [spec deviations](#spec-deviations).
@@ -56,7 +53,7 @@ per-client smoke tests, CI and the user's own configuration.
 skill depends on another skill's files or implementation. `developer`,
 `demystifier` and `mockup` are workflow skills: they invoke capability skills by name and own
 cross-capability policy. They replaced custom agents, which the specification
-does not define and Cursor runs only as sub-agents. The tradeoff: a skill's
+does not define. The tradeoff: a skill's
 instructions can fade when a long conversation is compacted, so `developer`
 names itself in each handoff message and is invoked again afterwards.
 

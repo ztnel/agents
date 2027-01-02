@@ -71,19 +71,19 @@ flowchart LR
     catalog["marketplace.json<br/>Pins the tag"]
     check["run_ci.py<br/>Catalog matches plugin.json"]
     copilot["Copilot CLI<br/>agents@ztnel"]
-    cursor["Cursor CLI<br/>plugins/local/agents"]
+    grok["Grok Build<br/>tagged plugin"]
 
     catalog -->|"Names"| tag
     check -->|"Checks"| catalog
     catalog -->|"plugin install / update"| copilot
-    tag -->|"git clone / checkout"| cursor
+    tag -->|"plugin install"| grok
 
     classDef executable fill:#14352b,color:#f1f5f9,stroke:#86efac
     classDef capability fill:#15324b,color:#f1f5f9,stroke:#7dd3fc
     classDef external fill:#302347,color:#f5f3ff,stroke:#c4b5fd
     class check executable
     class catalog,tag capability
-    class copilot,cursor external
+    class copilot,grok external
 ```
 
 ## Policy and review loop
@@ -140,8 +140,8 @@ flowchart LR
 | Presentation images | `presentation` embeds local PNG, GIF and JPEG files by content hash. The server serves only files the document names, checks their type by signature, and re-renders the page when one changes. Remote images are rejected. |
 | Fullscreen diagrams | Press `o` on a selected figure to expand it in place over the document; Escape restores its inline view without moving or reloading it. The annotation panel and status line stay usable, so any figure can be annotated in fullscreen. Diagrams also zoom and pan. Widget `postMessage` layout updates toggle `body.fullscreen`, keeping visualization and controls separate. |
 | Claim status | Optional `[!verified]`, `[!derived]` and `[!assumed]` badges persist in Markdown and render on the page/PDF. Agents use them selectively for evidence or uncertainty, not page descriptions or instructions (a prose policy). The renderer flags verified claims without a defined attached citation; it does not fact-check them. |
-| GitHub credentials | `mcp.json` holds only the endpoint; `skills/github-issue/tests/test_mcp_config.py` rejects credentials in it. Copilot signs in itself. Cursor cannot sign in to the plugin's entry and relies on a GitHub server configured outside the plugin. |
-| Client neutrality | Skills name capabilities, never a client or its tools; `tests/test_host_neutral.py` enforces it. Client facts live in package-root files and `tests/smoke/<client>.py`. Copilot and Cursor are the [supported clients](ARCH.md#design-criteria). CI runs discovery for Copilot only; `tests/smoke/cursor.py` runs locally before a release. |
+| GitHub credentials | `mcp.json` holds only the endpoint; `skills/github-issue/tests/test_mcp_config.py` rejects credentials in it. Copilot signs in itself. Grok's `.mcp.json` invokes `gh auth token --hostname github.com`; the token is not stored in the package. Regression checks both configurations match apart from the helper. |
+| Client neutrality | Skills name capabilities, never a client or its tools; `tests/test_host_neutral.py` enforces it. Client facts live in package-root files and `tests/smoke/<client>.py`. Copilot and Grok are the [supported clients](ARCH.md#design-criteria). CI runs discovery for both; smoke tests do not validate workflows or authentication. |
 | Commit provenance | `git-commit` commits with `Generated-by`, `Approved-by` and `Reviewed-by` trailers and does not identify the client. See [commit provenance](ARCH.md#commit-provenance). |
 | Diagram maintenance | `tests/test_infrastructure_drawing.py` checks owned skill/MCP node inventory. Humans audit relationship accuracy, design separation, and policy meaning. |
 
