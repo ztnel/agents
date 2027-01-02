@@ -76,7 +76,8 @@ jobs:
       - name: Install Grok Build
         if: matrix.host == 'grok'
         run: |
-          curl -fsSL https://x.ai/cli/install.sh | bash -s 2.0.31
+          # The installer uses the public version, not the internal version printed by grok --version.
+          curl -fsSL https://x.ai/cli/install.sh | bash -s 1.0.122
           echo "$HOME/.grok/bin" >> "$GITHUB_PATH"
 
       - name: Run discovery smoke
