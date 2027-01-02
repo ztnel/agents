@@ -7,11 +7,11 @@
     {
       "name": "agents",
       "description": "Personal agent skills and MCP servers.",
-      "version": "0.10.0",
+      "version": "0.11.0",
       "source": {
         "source": "github",
         "repo": "ztnel/agents",
-        "ref": "v0.10.0"
+        "ref": "v0.11.0"
       }
     }
   ]

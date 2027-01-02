@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## Unreleased
+## [0.11.0] - 2027-01-02
 
 - Replace Cursor support with Grok Build; discovery smoke runs for Grok and Copilot in CI.
 - Add Grok's `.mcp.json` and GitHub CLI credential helper alongside the standard Copilot configuration.
